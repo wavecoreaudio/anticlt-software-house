@@ -11,10 +11,17 @@ const rotasPrestadores = require('./rotas/prestadores');
 const rotasVagas = require('./rotas/vagas');
 const { acessos, dashboard, conta } = require('./rotas/dashboard');
 const { favoritos, conversas } = require('./rotas/social');
+const rotasFotos = require('./rotas/fotos');
 const { ROTAS_DOCUMENTADAS } = require('./docs');
 
 function criarApp({ log = true } = {}) {
   const app = express();
+
+  // Quando o site é aberto por um túnel (ex.: Cloudflare), o túnel roda no
+  // próprio PC e repassa o IP real do visitante no cabeçalho X-Forwarded-For.
+  // Confiar só no proxy local faz o limite de login e a auditoria verem o IP certo.
+  // Na Vercel quem repassa o IP é o proxy da própria Vercel.
+  app.set('trust proxy', process.env.VERCEL ? true : 'loopback');
 
   // JSON com limite maior por causa do envio de fotos em base64
   app.use(express.json({ limit: '6mb' }));
@@ -45,6 +52,7 @@ function criarApp({ log = true } = {}) {
   app.use('/api/conta', conta);
   app.use('/api/favoritos', favoritos);
   app.use('/api/conversas', conversas);
+  app.use('/api/fotos', rotasFotos);
 
   // Documentação da API em JSON (a página /docs lê daqui)
   app.get('/api/docs', (req, res) => res.json(ROTAS_DOCUMENTADAS));

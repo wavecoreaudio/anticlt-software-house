@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "outputDirectory": "public",
+  "cleanUrls": true,
+  "regions": ["pdx1"],
+  "rewrites": [
+    { "source": "/api/:caminho*", "destination": "/api" }
+  ],
+  "functions": {
+    "api/index.js": { "maxDuration": 10 }
+  }
+}

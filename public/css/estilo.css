@@ -147,12 +147,14 @@ p { margin: 0 0 1em; }
 .link-seta:hover { color: var(--texto); }
 
 /* ---------- Abas em pílula (categorias) ---------- */
+/* No computador as abas quebram em várias linhas (sem rolagem lateral,
+   que não funciona com a roda do mouse). No celular viram uma faixa
+   que rola para o lado com o dedo — ver bloco "Responsivo". */
 .abas {
-  display: flex; gap: 6px; flex-wrap: nowrap; overflow-x: auto;
-  padding: 6px; border: 1px solid var(--linha); border-radius: var(--pilula);
-  background: var(--fundo-2); scrollbar-width: none; width: fit-content; max-width: 100%;
+  display: flex; gap: 6px; flex-wrap: wrap;
+  padding: 6px; border: 1px solid var(--linha); border-radius: 22px;
+  background: var(--fundo-2); width: fit-content; max-width: 100%;
 }
-.abas::-webkit-scrollbar { display: none; }
 .aba {
   display: inline-flex; align-items: center; gap: 8px;
   padding: 9px 16px; border-radius: var(--pilula);
@@ -597,8 +599,8 @@ select.entrada { appearance: none; background-image: linear-gradient(45deg, tran
 .escolher-nota input:focus-visible + label { outline: 2px solid var(--branco); border-radius: 4px; }
 
 /* Chat */
-.chat { display: grid; grid-template-columns: 300px 1fr; height: min(70vh, 640px); border: 1px solid var(--linha); border-radius: var(--raio); overflow: hidden; background: var(--cartao); }
-.chat__lista { border-right: 1px solid var(--linha); overflow-y: auto; }
+.chat { display: grid; grid-template-columns: 300px 1fr; grid-template-rows: minmax(0, 1fr); height: min(70vh, 640px); border: 1px solid var(--linha); border-radius: var(--raio); overflow: hidden; background: var(--cartao); }
+.chat__lista { border-right: 1px solid var(--linha); overflow-y: auto; min-height: 0; }
 .chat__item { width: 100%; text-align: left; display: flex; gap: 12px; align-items: center; padding: 14px 16px; border: 0; border-bottom: 1px solid var(--linha); background: transparent; cursor: pointer; }
 .chat__item:hover { background: var(--cartao-2); }
 .chat__item.ativo { background: var(--cartao-2); box-shadow: inset 3px 0 0 var(--branco); }
@@ -606,9 +608,9 @@ select.entrada { appearance: none; background-image: linear-gradient(45deg, tran
 .chat__item-texto strong { display: block; font-weight: 500; font-size: 15px; }
 .chat__item-texto span { display: block; color: var(--texto-3); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chat__item .selo { position: static; border: 0; }
-.chat__conversa { display: flex; flex-direction: column; min-width: 0; }
+.chat__conversa { display: flex; flex-direction: column; min-width: 0; min-height: 0; } /* min-height: 0 deixa a área de mensagens rolar */
 .chat__cabeca { padding: 14px 20px; border-bottom: 1px solid var(--linha); display: flex; align-items: center; gap: 12px; }
-.chat__mensagens { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 8px; }
+.chat__mensagens { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 20px; display: flex; flex-direction: column; gap: 8px; }
 .msg { max-width: 75%; padding: 10px 14px; border-radius: 16px; font-size: 15px; line-height: 1.45; background: var(--cartao-2); border: 1px solid var(--linha); align-self: flex-start; white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg--minha { align-self: flex-end; background: var(--branco); color: var(--fundo); border-color: var(--branco); }
 .msg time { display: block; font-size: 11px; opacity: .55; margin-top: 4px; }
@@ -673,7 +675,9 @@ select.entrada { appearance: none; background-image: linear-gradient(45deg, tran
   .vaga__icone { display: none; }
   .vaga__lado { align-items: flex-start; }
   .chamada { padding: 48px 24px; }
-  .chat { grid-template-columns: 1fr; height: auto; }
+  .abas:not(.abas--cheia) { flex-wrap: nowrap; overflow-x: auto; border-radius: var(--pilula); scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .abas:not(.abas--cheia)::-webkit-scrollbar { display: none; }
+  .chat { grid-template-columns: 1fr; grid-template-rows: auto auto; height: auto; }
   .chat__lista { max-height: 220px; border-right: 0; border-bottom: 1px solid var(--linha); }
   .chat__conversa { height: 60vh; }
   .avaliacoes { padding: 24px; }

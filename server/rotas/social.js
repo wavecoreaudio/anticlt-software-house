@@ -31,7 +31,7 @@ favoritos.get('/', rota(async (req, res) => {
 favoritos.post('/:prestadorId', rota(async (req, res) => {
   const p = await get('SELECT id FROM prestadores WHERE id = ?', [req.params.prestadorId]);
   if (!p) return res.status(404).json({ erro: 'Prestador não encontrado.' });
-  await run('INSERT OR IGNORE INTO favoritos (cliente_id, prestador_id) VALUES (?, ?)', [req.usuario.id, p.id]);
+  await run('INSERT INTO favoritos (cliente_id, prestador_id) VALUES (?, ?) ON CONFLICT DO NOTHING', [req.usuario.id, p.id]);
   res.status(201).json({ ok: true });
 }));
 
@@ -83,7 +83,7 @@ conversas.post('/', rota(async (req, res) => {
     clienteId = v.contratante_id;
   }
 
-  await run('INSERT OR IGNORE INTO conversas (cliente_id, prestador_id) VALUES (?, ?)', [clienteId, prestadorId]);
+  await run('INSERT INTO conversas (cliente_id, prestador_id) VALUES (?, ?) ON CONFLICT DO NOTHING', [clienteId, prestadorId]);
   const c = await get('SELECT id FROM conversas WHERE cliente_id = ? AND prestador_id = ?', [clienteId, prestadorId]);
   res.status(201).json({ id: c.id });
 }));

@@ -2,7 +2,6 @@
 
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
 const express = require('express');
 const { all, get, run } = require('../db');
 const { exigirLogin, exigirTipo, lerLoginOpcional } = require('../auth');
@@ -13,7 +12,7 @@ const { rota, texto, soDigitos, lerJSON } = require('./util');
 const router = express.Router();
 const PASTA_UPLOADS = path.join(__dirname, '..', '..', 'public', 'uploads');
 const MAX_FOTOS = 8;
-const MAX_BYTES = 4 * 1024 * 1024; // 4 MB por foto
+const MAX_BYTES = 3 * 1024 * 1024; // 3 MB por foto (a Vercel aceita até 4,5 MB por requisição)
 
 // Monta o objeto do prestador com fotos e campos específicos
 async function montarPrestadores(linhas) {
@@ -45,9 +44,9 @@ const SELECT_PRESTADOR = `
 // Ordenações aceitas na listagem (a chave vem da URL, o valor vai para o SQL)
 const ORDENS = {
   recentes: 'p.criado_em DESC',
-  avaliacao: 'media_avaliacao IS NULL, media_avaliacao DESC, total_avaliacoes DESC',
+  avaliacao: 'media_avaliacao DESC NULLS LAST, total_avaliacoes DESC',
   experiencia: 'p.anos_experiencia DESC',
-  nome: 'u.nome COLLATE NOCASE',
+  nome: 'lower(u.nome)',
 };
 
 // GET /api/prestadores?categoria=&busca=&bairro=&ordem=&pagina=1&limite=9
@@ -166,29 +165,28 @@ router.post('/eu/fotos', exigirLogin, exigirTipo('prestador'), rota(async (req, 
   if (!match) return res.status(400).json({ erro: 'Envie uma imagem PNG, JPG ou WEBP.' });
 
   const buffer = Buffer.from(match[2], 'base64');
-  if (buffer.length > MAX_BYTES) return res.status(400).json({ erro: 'Imagem muito grande (máx. 4 MB).' });
+  if (buffer.length > MAX_BYTES) return res.status(400).json({ erro: 'Imagem muito grande (máx. 3 MB).' });
 
-  const extensao = match[1] === 'jpeg' ? 'jpg' : match[1];
-  const nomeArquivo = `${crypto.randomUUID()}.${extensao}`;
-  fs.mkdirSync(PASTA_UPLOADS, { recursive: true });
-  fs.writeFileSync(path.join(PASTA_UPLOADS, nomeArquivo), buffer);
-
-  const r = await run('INSERT INTO fotos (prestador_id, caminho, legenda, ordem) VALUES (?, ?, ?, ?)',
-    [prestador.id, `/uploads/${nomeArquivo}`, texto(req.body.legenda, 120), total]);
-  res.status(201).json(await get('SELECT * FROM fotos WHERE id = ?', [r.id]));
+  // A imagem fica guardada no próprio banco (coluna "dados").
+  // Assim funciona igual no PC e na Vercel, onde não dá para gravar arquivos.
+  const tipo = match[1] === 'jpg' ? 'jpeg' : match[1];
+  const r = await run('INSERT INTO fotos (prestador_id, caminho, legenda, ordem, dados) VALUES (?, ?, ?, ?, ?)',
+    [prestador.id, '', texto(req.body.legenda, 120), total, `data:image/${tipo};base64,${buffer.toString('base64')}`]);
+  await run('UPDATE fotos SET caminho = ? WHERE id = ?', [`/api/fotos/${r.id}`, r.id]);
+  res.status(201).json(await get('SELECT id, prestador_id, caminho, legenda, ordem FROM fotos WHERE id = ?', [r.id]));
 }));
 
 // DELETE /api/prestadores/eu/fotos/:fotoId
 router.delete('/eu/fotos/:fotoId', exigirLogin, exigirTipo('prestador'), rota(async (req, res) => {
   const foto = await get(
-    `SELECT f.* FROM fotos f JOIN prestadores p ON p.id = f.prestador_id
+    `SELECT f.id, f.caminho FROM fotos f JOIN prestadores p ON p.id = f.prestador_id
       WHERE f.id = ? AND p.usuario_id = ?`,
     [req.params.fotoId, req.usuario.id]
   );
   if (!foto) return res.status(404).json({ erro: 'Foto não encontrada.' });
 
   await run('DELETE FROM fotos WHERE id = ?', [foto.id]);
-  // Só apaga o arquivo se for um upload (as fotos de exemplo ficam)
+  // Fotos antigas (da versão 1) eram arquivos em public/uploads: apaga o arquivo também
   if (foto.caminho.startsWith('/uploads/')) {
     fs.rm(path.join(PASTA_UPLOADS, path.basename(foto.caminho)), { force: true }, () => {});
   }

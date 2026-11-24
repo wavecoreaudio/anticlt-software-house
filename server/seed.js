@@ -3,7 +3,7 @@
 //   npm run seed     -> insere se estiver vazio
 //   npm run reset    -> apaga tudo e insere de novo
 
-const { run, get, exec, iniciarBanco, fechar } = require('./db');
+const { run, get, exec, iniciarBanco, fechar, USA_POSTGRES } = require('./db');
 const { gerarHash } = require('./auth');
 
 // Gerador pseudoaleatório com semente fixa: o seed sai sempre igual
@@ -141,9 +141,9 @@ async function semear() {
     }
   }
 
-  // Admin (só para a apresentação local)
+  // Admin. No PC a senha é admin123; no site online defina ADMIN_SENHA no .env antes do seed
   await run("INSERT INTO usuarios (nome, email, senha_hash, tipo, criado_em) VALUES (?, ?, ?, 'admin', ?)",
-    ['Administrador', 'admin@anticlt.local', gerarHash('admin123'), diasAtras(40)]);
+    ['Administrador', 'admin@anticlt.local', gerarHash(process.env.ADMIN_SENHA || 'admin123'), diasAtras(40)]);
 
   const senhaPadrao = gerarHash('123456');
 
@@ -270,7 +270,9 @@ async function semear() {
   // Acessos dos últimos 30 dias (buscas, visualizações e contatos)
   const slugs = Object.keys(PESO_PROCURA);
   const pesoTotal = slugs.reduce((s, k) => s + PESO_PROCURA[k], 0);
-  await exec('BEGIN');
+  // Junta tudo e grava em lotes (um INSERT com várias linhas é bem mais rápido,
+  // principalmente no Supabase, onde cada comando atravessa a internet)
+  const linhasAcesso = [];
   for (let dia = 29; dia >= 0; dia--) {
     const quantidade = 6 + Math.floor(aleatorio() * 10) + Math.floor((29 - dia) / 4); // procura crescendo
     for (let q = 0; q < quantidade; q++) {
@@ -279,17 +281,25 @@ async function semear() {
       const tipo = aleatorio() < 0.45 ? 'busca' : aleatorio() < 0.7 ? 'visualizacao' : 'contato';
       const doMesmoServico = PRESTADORES.map((p, i) => (p[1] === slug ? idPrestadores[i] : null)).filter(Boolean);
       const prestador = tipo === 'busca' ? null : sortear(doMesmoServico);
-      await run('INSERT INTO acessos (categoria_id, prestador_id, tipo, criado_em) VALUES (?, ?, ?, ?)',
-        [idCategoria[slug], prestador, tipo, diasAtras(dia)]);
+      linhasAcesso.push([idCategoria[slug], prestador, tipo, diasAtras(dia)]);
     }
   }
-  await exec('COMMIT');
+  for (let i = 0; i < linhasAcesso.length; i += 100) {
+    const lote = linhasAcesso.slice(i, i + 100);
+    await run(`INSERT INTO acessos (categoria_id, prestador_id, tipo, criado_em) VALUES ${lote.map(() => '(?, ?, ?, ?)').join(', ')}`,
+      lote.flat());
+  }
 }
 
 // Execução direta pelo terminal
 if (require.main === module) {
   (async () => {
-    if (process.argv.includes('--reset')) {
+    console.log(USA_POSTGRES ? 'Banco: PostgreSQL (DATABASE_URL)' : 'Banco: SQLite local (data/anticlt.db)');
+    if (process.argv.includes('--reset') && USA_POSTGRES) {
+      await exec(`DROP TABLE IF EXISTS auditoria, mensagens, conversas, favoritos, avaliacoes, acessos, interesses,
+        vagas, fotos, prestadores, campos_categoria, categorias, sessoes, usuarios CASCADE;`);
+      console.log('Tabelas apagadas.');
+    } else if (process.argv.includes('--reset')) {
       await exec(`
         PRAGMA foreign_keys = OFF;
         DROP TABLE IF EXISTS auditoria; DROP TABLE IF EXISTS mensagens; DROP TABLE IF EXISTS conversas;

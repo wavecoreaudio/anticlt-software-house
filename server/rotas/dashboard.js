@@ -1,7 +1,7 @@
 // Registro de procura (público) + números da dashboard e gestão de usuários (admin)
 
 const express = require('express');
-const { all, get, run } = require('../db');
+const { all, get, run, FUSO } = require('../db');
 const { exigirLogin, exigirTipo, gerarHash, conferirSenha } = require('../auth');
 const { rota, texto, soDigitos } = require('./util');
 const { registrar } = require('../auditoria');
@@ -18,7 +18,9 @@ acessos.post('/', rota(async (req, res) => {
 
   let categoriaId = null;
   if (req.body.categoria) {
-    const c = await get('SELECT id FROM categorias WHERE slug = ? OR id = ?', [req.body.categoria, req.body.categoria]);
+    // Aceita o slug ("eletricista") ou o id numérico da categoria
+    const ehNumero = /^\d+$/.test(String(req.body.categoria));
+    const c = await get(`SELECT id FROM categorias WHERE ${ehNumero ? 'id' : 'slug'} = ?`, [req.body.categoria]);
     categoriaId = c ? c.id : null;
   }
   let prestadorId = null;
@@ -51,27 +53,27 @@ dashboard.get('/', rota(async (req, res) => {
       (SELECT COUNT(*) FROM avaliacoes)                                           AS avaliacoes,
       (SELECT ROUND(AVG(nota), 1) FROM avaliacoes)                                AS media_geral,
       (SELECT COUNT(*) FROM mensagens
-          WHERE date(criado_em) >= date('now', 'localtime', ?))                   AS mensagens_periodo,
+          WHERE substr(criado_em, 1, 10) >= date('now', 'localtime', ?))                   AS mensagens_periodo,
       (SELECT COUNT(*) FROM usuarios WHERE tipo <> 'admin'
-          AND date(criado_em) >= date('now', 'localtime', ?))                     AS novos_periodo,
+          AND substr(criado_em, 1, 10) >= date('now', 'localtime', ?))                     AS novos_periodo,
       (SELECT COUNT(*) FROM acessos WHERE tipo = 'contato'
-          AND date(criado_em) >= date('now', 'localtime', ?))                     AS contatos_periodo`,
+          AND substr(criado_em, 1, 10) >= date('now', 'localtime', ?))                     AS contatos_periodo`,
     [desde, desde, desde]);
 
   // Cadastros por dia, preenchendo os dias sem cadastro com zero
   const porDia = await all(`
-    SELECT date(criado_em) AS dia,
-           SUM(tipo = 'prestador')   AS prestadores,
-           SUM(tipo = 'contratante') AS contratantes
+    SELECT substr(criado_em, 1, 10) AS dia,
+           SUM(CASE WHEN tipo = 'prestador' THEN 1 ELSE 0 END)   AS prestadores,
+           SUM(CASE WHEN tipo = 'contratante' THEN 1 ELSE 0 END) AS contratantes
       FROM usuarios
-     WHERE tipo <> 'admin' AND date(criado_em) >= date('now', 'localtime', ?)
+     WHERE tipo <> 'admin' AND substr(criado_em, 1, 10) >= date('now', 'localtime', ?)
      GROUP BY dia`, [desde]);
   const mapa = Object.fromEntries(porDia.map((d) => [d.dia, d]));
   const cadastros_por_dia = [];
+  // Datas no fuso de Rondônia (na Vercel o servidor roda em UTC)
+  const diaNoFuso = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: FUSO, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
   for (let i = dias - 1; i >= 0; i--) {
-    const d = new Date();
-    d.setDate(d.getDate() - i);
-    const dia = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const dia = diaNoFuso(new Date(Date.now() - i * 86400000));
     const linha = mapa[dia] || {};
     cadastros_por_dia.push({ dia, prestadores: linha.prestadores || 0, contratantes: linha.contratantes || 0 });
   }
@@ -79,12 +81,12 @@ dashboard.get('/', rota(async (req, res) => {
   // Serviços mais procurados no período (buscas + visualizações + contatos)
   const procura = await all(`
     SELECT c.id, c.nome, c.slug,
-           SUM(a.tipo = 'busca')        AS buscas,
-           SUM(a.tipo = 'visualizacao') AS visualizacoes,
-           SUM(a.tipo = 'contato')      AS contatos,
+           COALESCE(SUM(CASE WHEN a.tipo = 'busca' THEN 1 ELSE 0 END), 0)        AS buscas,
+           COALESCE(SUM(CASE WHEN a.tipo = 'visualizacao' THEN 1 ELSE 0 END), 0) AS visualizacoes,
+           COALESCE(SUM(CASE WHEN a.tipo = 'contato' THEN 1 ELSE 0 END), 0)      AS contatos,
            COUNT(a.id)                  AS total
       FROM categorias c
-      LEFT JOIN acessos a ON a.categoria_id = c.id AND date(a.criado_em) >= date('now', 'localtime', ?)
+      LEFT JOIN acessos a ON a.categoria_id = c.id AND substr(a.criado_em, 1, 10) >= date('now', 'localtime', ?)
      GROUP BY c.id
      ORDER BY total DESC, c.nome`, [desde]);
 
@@ -107,13 +109,13 @@ dashboard.get('/', rota(async (req, res) => {
 
   const prestadores_mais_vistos = await all(`
     SELECT p.id, u.nome, c.nome AS categoria, COUNT(a.id) AS visualizacoes,
-           SUM(a.tipo = 'contato') AS contatos
+           COALESCE(SUM(CASE WHEN a.tipo = 'contato' THEN 1 ELSE 0 END), 0) AS contatos
       FROM acessos a
       JOIN prestadores p ON p.id = a.prestador_id
       JOIN usuarios u    ON u.id = p.usuario_id
       JOIN categorias c  ON c.id = p.categoria_id
-     WHERE date(a.criado_em) >= date('now', 'localtime', ?)
-     GROUP BY p.id
+     WHERE substr(a.criado_em, 1, 10) >= date('now', 'localtime', ?)
+     GROUP BY p.id, u.nome, c.nome
      ORDER BY visualizacoes DESC
      LIMIT 5`, [desde]);
 
@@ -123,7 +125,7 @@ dashboard.get('/', rota(async (req, res) => {
       JOIN prestadores p ON p.id = a.prestador_id
       JOIN usuarios u    ON u.id = p.usuario_id
       JOIN categorias c  ON c.id = p.categoria_id
-     GROUP BY p.id
+     GROUP BY p.id, u.nome, c.nome
      ORDER BY media DESC, avaliacoes DESC
      LIMIT 5`);
 
@@ -153,8 +155,8 @@ const EXPORTACOES = {
   procura: {
     arquivo: 'servicos-mais-procurados',
     cabecalho: ['Categoria', 'Buscas', 'Visualizações', 'Contatos', 'Total'],
-    sql: `SELECT c.nome AS c1, SUM(a.tipo = 'busca') AS c2, SUM(a.tipo = 'visualizacao') AS c3,
-                 SUM(a.tipo = 'contato') AS c4, COUNT(a.id) AS c5
+    sql: `SELECT c.nome AS c1, COALESCE(SUM(CASE WHEN a.tipo = 'busca' THEN 1 ELSE 0 END), 0) AS c2, COALESCE(SUM(CASE WHEN a.tipo = 'visualizacao' THEN 1 ELSE 0 END), 0) AS c3,
+                 COALESCE(SUM(CASE WHEN a.tipo = 'contato' THEN 1 ELSE 0 END), 0) AS c4, COUNT(a.id) AS c5
             FROM categorias c LEFT JOIN acessos a ON a.categoria_id = c.id
            GROUP BY c.id ORDER BY COUNT(a.id) DESC`,
   },

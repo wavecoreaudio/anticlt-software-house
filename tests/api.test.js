@@ -8,11 +8,16 @@ const os = require('os');
 const fs = require('fs');
 const path = require('path');
 
-// Banco temporário: precisa ser definido ANTES de carregar o db.js
+// Banco temporário: precisa ser definido ANTES de carregar o db.js.
+// Por padrão os testes usam um SQLite descartável. Para testar no Postgres,
+// passe um banco SÓ DE TESTE em TEST_DATABASE_URL — ele é apagado a cada execução.
+// O DATABASE_URL de verdade (Supabase) nunca é usado aqui.
 const pastaTemp = fs.mkdtempSync(path.join(os.tmpdir(), 'anticlt-teste-'));
 process.env.DB_FILE = path.join(pastaTemp, 'teste.db');
+if (process.env.TEST_DATABASE_URL) process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+else delete process.env.DATABASE_URL;
 
-const { iniciarBanco, fechar } = require('../server/db');
+const { iniciarBanco, fechar, exec, USA_POSTGRES } = require('../server/db');
 const { semear } = require('../server/seed');
 const { criarApp } = require('../server/app');
 
@@ -38,6 +43,10 @@ async function entrar(email, senha, area) {
 }
 
 before(async () => {
+  if (USA_POSTGRES) {
+    await exec(`DROP TABLE IF EXISTS auditoria, mensagens, conversas, favoritos, avaliacoes, acessos, interesses,
+      vagas, fotos, prestadores, campos_categoria, categorias, sessoes, usuarios CASCADE;`);
+  }
   await iniciarBanco();
   await semear();
   await new Promise((resolve) => {

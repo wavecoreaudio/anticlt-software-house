@@ -1,19 +1,25 @@
 {
   "name": "anti-clt-faculdade",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "description": "ANTI CLT Web System - portal de diárias e serviços técnicos (projeto da matéria de Software House)",
   "main": "server/server.js",
   "scripts": {
     "start": "node server/server.js",
     "seed": "node server/seed.js",
     "reset": "node server/seed.js --reset",
-    "test": "node --test tests/api.test.js"
+    "test": "node --test tests/api.test.js",
+    "start:supabase": "node --env-file=.env server/server.js",
+    "db:supabase": "node --env-file=.env server/seed.js",
+    "reset:supabase": "node --env-file=.env server/seed.js --reset"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20.6"
   },
   "dependencies": {
     "express": "^4.21.2",
+    "pg": "^8.13.1"
+  },
+  "optionalDependencies": {
     "sqlite3": "^5.1.7"
   }
 }

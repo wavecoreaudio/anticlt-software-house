@@ -70,7 +70,8 @@ CREATE TABLE IF NOT EXISTS fotos (
   prestador_id  INTEGER NOT NULL REFERENCES prestadores(id) ON DELETE CASCADE,
   caminho       TEXT    NOT NULL,
   legenda       TEXT,
-  ordem         INTEGER NOT NULL DEFAULT 0
+  ordem         INTEGER NOT NULL DEFAULT 0,
+  dados         TEXT                       -- imagem enviada (data URL base64); servida em /api/fotos/:id
 );
 
 -- Vagas de diária publicadas por contratantes

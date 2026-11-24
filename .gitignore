@@ -2,3 +2,12 @@ node_modules/
 data/
 public/uploads/*
 !public/uploads/.gitkeep
+
+# Segredos e configuração local
+.env
+.env.*
+!.env.example
+.vercel
+
+# Cópia do repositório clonada dentro da pasta (não versionar repositório dentro de repositório)
+anticlt-software-house/

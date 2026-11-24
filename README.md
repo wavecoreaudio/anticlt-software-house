@@ -4,9 +4,9 @@ Portal de diárias e serviços técnicos (eletricista, encanador, pintor, diaris
 
 - **Front-end:** HTML5, CSS3 e JavaScript puro (sem framework)
 - **Back-end:** Node.js + Express (API REST)
-- **Banco de dados:** SQLite3 local (arquivo `data/anticlt.db`)
+- **Banco de dados:** SQLite3 local (arquivo `data/anticlt.db`) no PC, ou PostgreSQL no **Supabase** quando o site está online
 - **Testes:** `node:test` (24 testes automatizados da API)
-- Sem domínio nem serviço externo: tudo roda no computador.
+- **Online:** front e API na **Vercel**, banco no **Supabase** (projeto de estudo, plano gratuito). No PC continua rodando 100% local, sem internet.
 
 > Todos os dados de exemplo (nomes, telefones, empresas e imagens) são **fictícios**.
 
@@ -104,8 +104,9 @@ anti-clt-faculdade/
 ├── server/
 │   ├── server.js          # inicia banco + servidor
 │   ├── app.js             # monta o Express (usado também pelos testes)
-│   ├── db.js              # conexão SQLite3, funções run/get/all e migrações
-│   ├── schema.sql         # criação das tabelas
+│   ├── db.js              # banco: SQLite3 (PC) ou Postgres/Supabase (online), migrações
+│   ├── schema.sql         # criação das tabelas (SQLite)
+│   ├── schema.pg.sql      # criação das tabelas (Postgres/Supabase, com RLS)
 │   ├── seed.js            # dados de exemplo
 │   ├── auth.js            # hash de senha, sessões, limite de tentativas
 │   ├── auditoria.js       # registro de ações
@@ -116,8 +117,12 @@ anti-clt-faculdade/
 │       ├── prestadores.js # portfólio paginado, perfil, fotos, avaliações
 │       ├── vagas.js       # CRUD de vagas + interesse
 │       ├── social.js      # favoritos e chat
+│       ├── fotos.js       # entrega as fotos guardadas no banco
 │       ├── dashboard.js   # métricas, usuários, CSV, auditoria, conta/LGPD
 │       └── util.js
+├── api/index.js           # entrada da API na Vercel (usa o mesmo server/app.js)
+├── vercel.json            # páginas pela CDN + /api para a função
+├── .env.example           # modelo do .env (DATABASE_URL e ADMIN_SENHA)
 ├── public/                # front-end (uma página HTML por tela, um JS por página)
 ├── tests/api.test.js      # testes automatizados
 ├── docs/modelo-er.svg     # diagrama do banco
@@ -155,11 +160,41 @@ Para olhar o banco: [DB Browser for SQLite](https://sqlitebrowser.org) abrindo `
 
 ## API
 
-A lista completa, com exemplos de entrada e saída, está em **http://localhost:3001/docs** (fonte: `server/docs.js`). São 47 rotas em 9 grupos: autenticação, categorias, prestadores, avaliações, favoritos, chat, vagas, conta (LGPD) e administração.
+A lista completa, com exemplos de entrada e saída, está em **http://localhost:3001/docs** (fonte: `server/docs.js`). São 48 rotas em 9 grupos: autenticação, categorias, prestadores, avaliações, favoritos, chat, vagas, conta (LGPD) e administração.
 
 Rotas protegidas recebem o cabeçalho `Authorization: Bearer <token>`.
 
 ---
+
+## Site online (Supabase + Vercel)
+
+O mesmo código roda nos dois lugares. Quem decide o banco é a variável `DATABASE_URL`:
+
+| Onde | Banco | Como roda |
+|---|---|---|
+| PC | SQLite3 (`data/anticlt.db`) | `npm start` |
+| PC usando o banco online | PostgreSQL do Supabase | `npm run start:supabase` (lê o `.env`) |
+| Vercel | PostgreSQL do Supabase | automático (variável `DATABASE_URL` no painel da Vercel) |
+
+O SQL é escrito uma vez só. Quando o banco é o Postgres, `server/db.js` traduz as poucas diferenças (marcadores `?`, funções de data e `LIKE`). As tabelas do Postgres estão em `server/schema.pg.sql`, com o RLS ligado em todas: a API pública do Supabase não enxerga nada, e só o nosso servidor, conectado direto no banco, tem acesso.
+
+Na Vercel não dá para gravar arquivos, então as fotos enviadas pelos prestadores ficam guardadas no próprio banco e são entregues pela rota `/api/fotos/:id`.
+
+### Passo a passo
+
+1. **Supabase:** crie um projeto **novo e separado**. Em *Connect*, copie a URI do **Transaction pooler** (porta 6543). O nosso projeto ficou em `us-west-2` (Oregon), por isso o `vercel.json` põe a função da Vercel em `pdx1` (Portland), perto do banco. Se o banco estiver em outra região, ajuste `regions` (São Paulo = `gru1`).
+2. **No PC:** copie `.env.example` para `.env`, cole a URI em `DATABASE_URL` (com a senha do banco) e escolha uma `ADMIN_SENHA` forte.
+3. Crie as tabelas e os dados de exemplo no Supabase:
+   ```bash
+   npm install
+   npm run db:supabase
+   ```
+4. **Vercel:** *Add New → Project*, importe o repositório do GitHub, deixe o *Framework Preset* em **Other** e, em *Environment Variables*, crie `DATABASE_URL` com a mesma URI. Clique em *Deploy*.
+5. Para voltar o banco online ao estado inicial: `npm run reset:supabase`.
+
+O arquivo `vercel.json` faz a Vercel servir as páginas de `public/` pela CDN (com endereços limpos, como `/portfolio`) e mandar tudo o que começa com `/api` para a função `api/index.js`, que é o mesmo Express do PC.
+
+**Limitações do plano gratuito:** o Supabase pausa o projeto depois de uma semana sem uso (basta reativar no painel), e o limite de tentativas de login fica na memória de cada função da Vercel, então vale por instância.
 
 ## Testes
 
@@ -167,4 +202,4 @@ Rotas protegidas recebem o cabeçalho `Authorization: Bearer <token>`.
 npm test
 ```
 
-Os testes sobem o app numa porta livre com um banco temporário e cobrem: login por área, bloqueio por tentativas, aceite dos termos, validação do cadastro por categoria, paginação e filtros do portfólio, permissões nas vagas, avaliações, favoritos, chat, dashboard, CSV, auditoria e regras de exclusão.
+Os testes sobem o app numa porta livre com um banco temporário (SQLite descartável). Eles **nunca** usam o banco do Supabase. Para rodá-los num Postgres, passe um banco só de teste em `TEST_DATABASE_URL`, que é apagado a cada execução. Eles cobrem: login por área, bloqueio por tentativas, aceite dos termos, validação do cadastro por categoria, paginação e filtros do portfólio, permissões nas vagas, avaliações, favoritos, chat, dashboard, CSV, auditoria e regras de exclusão.

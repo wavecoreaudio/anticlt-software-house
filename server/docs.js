@@ -36,10 +36,11 @@ const ROTAS_DOCUMENTADAS = [
       { metodo: 'GET', caminho: '/api/prestadores/:id', acesso: 'publico', descricao: 'Perfil público com fotos, campos específicos e média das avaliações.' },
       { metodo: 'GET', caminho: '/api/prestadores/eu/perfil', acesso: 'prestador', descricao: 'Perfil do prestador logado.' },
       { metodo: 'PUT', caminho: '/api/prestadores/eu/perfil', acesso: 'prestador', descricao: 'Atualiza o perfil (inclusive a categoria e as respostas específicas).' },
-      { metodo: 'POST', caminho: '/api/prestadores/eu/fotos', acesso: 'prestador', descricao: 'Envia foto em base64 (PNG, JPG ou WEBP, até 4 MB, máximo 8).', corpo: { imagem: 'data:image/jpeg;base64,…' } },
+      { metodo: 'POST', caminho: '/api/prestadores/eu/fotos', acesso: 'prestador', descricao: 'Envia foto em base64 (PNG, JPG ou WEBP, até 3 MB, máximo 8). A resposta traz o caminho /api/fotos/:id.', corpo: { imagem: 'data:image/jpeg;base64,…' } },
       { metodo: 'DELETE', caminho: '/api/prestadores/eu/fotos/:fotoId', acesso: 'prestador', descricao: 'Apaga uma foto.' },
       { metodo: 'GET', caminho: '/api/prestadores/eu/interesses', acesso: 'prestador', descricao: 'Vagas em que o prestador demonstrou interesse.' },
       { metodo: 'GET', caminho: '/api/prestadores/eu/avaliacoes', acesso: 'prestador', descricao: 'Avaliações recebidas.' },
+      { metodo: 'GET', caminho: '/api/fotos/:id', acesso: 'publico', descricao: 'Imagem enviada por um prestador. As fotos ficam guardadas no banco, o que funciona igual no PC e na Vercel.' },
     ],
   },
   {
