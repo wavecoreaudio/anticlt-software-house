@@ -14,7 +14,9 @@ function barraEtapas(atual) {
 }
 
 function trocarArte(slug, titulo, texto) {
-  document.getElementById('arte').src = `/img/portfolio/${slug}-3.svg`;
+  const img = document.getElementById('arte');
+  img.onerror = () => { img.onerror = null; img.src = '/img/portfolio/eletricista-3.svg'; };
+  img.src = `/img/portfolio/${slug}-3.svg`;
   if (titulo) document.getElementById('arte-titulo').textContent = titulo;
   if (texto) document.getElementById('arte-texto').textContent = texto;
 }
@@ -133,6 +135,7 @@ function etapaFormulario() {
 
   document.getElementById('voltar').addEventListener('click', prestador ? etapaCategoria : etapaTipo);
   const form = document.getElementById('form-cadastro');
+  aplicarMascaraTelefone(document.getElementById('telefone'));
 
   document.getElementById('fotos')?.addEventListener('change', (e) => {
     cad.fotos = [...e.target.files].slice(0, 4);

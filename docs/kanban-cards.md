@@ -231,16 +231,17 @@ Etiquetas usadas: `Documentação` · `Design` · `Front-end` · `Back-end` · `
 
 ---
 
-## 15. Documentação técnica
-**Etiqueta:** Documentação · **Status:** Concluído · **Responsável:** ______
+## 15. Documentação técnica e deploy em nuvem (v3.0 / v4.0)
+**Etiqueta:** Documentação · Back-end · Front-end · **Status:** Concluído · **Responsável:** ______
 
 **Checklist**
-- [x] README com instalação, contas de teste, páginas, estrutura de pastas e banco
-- [x] Página `/docs` com as 47 rotas da API, exemplos de entrada e saída, e o diagrama do banco
+- [x] README com instalação local (SQLite3) e online (Supabase PostgreSQL + Vercel)
+- [x] Página `/docs` com as 58 rotas da API, exemplos de entrada e saída, e diagrama ER atualizado
+- [x] Melhorias v4.0: busca sem acentos, filtros avançados, Lightbox, gestão de fotos/legendas, seleção de interessados, moderação, CRUD de campos de categoria, chat com recibo de leitura e GitHub Actions CI
 - [x] Comentários no código explicando cada parte
 
 ---
 
 ### Sugestão para o Backlog (ainda não feito)
 - Protótipo estilo Figma com as telas e as referências
-- Documento final do projeto (texto/PDF) com tudo o que foi feito no front, back, Node.js e SQLite3
+- Atualização do documento final em PDF para refletir a versão 4.0 (SQLite3 + Supabase + Vercel)

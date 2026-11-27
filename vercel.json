@@ -4,6 +4,16 @@
   "outputDirectory": "public",
   "cleanUrls": true,
   "regions": ["pdx1"],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options", "value": "SAMEORIGIN" },
+        { "key": "Referrer-Policy", "value": "same-origin" }
+      ]
+    }
+  ],
   "rewrites": [
     { "source": "/api/:caminho*", "destination": "/api" }
   ],

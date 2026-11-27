@@ -3,7 +3,7 @@
 const express = require('express');
 const { all, get, run } = require('../db');
 const { exigirLogin, exigirTipo } = require('../auth');
-const { rota, texto } = require('./util');
+const { rota, texto, idValido } = require('./util');
 
 const favoritos = express.Router();
 const conversas = express.Router();
@@ -14,7 +14,7 @@ favoritos.use(exigirLogin, exigirTipo('contratante'));
 // GET /api/favoritos -> prestadores salvos pelo cliente
 favoritos.get('/', rota(async (req, res) => {
   res.json(await all(
-    `SELECT p.id, p.titulo, p.bairro, p.whatsapp, u.nome, c.nome AS categoria_nome, c.slug AS categoria_slug,
+    `SELECT p.id, p.titulo, p.bairro, p.whatsapp, p.disponivel, u.nome, c.nome AS categoria_nome, c.slug AS categoria_slug,
             f.criado_em AS salvo_em,
             (SELECT caminho FROM fotos WHERE prestador_id = p.id ORDER BY ordem, id LIMIT 1) AS capa,
             (SELECT ROUND(AVG(nota), 1) FROM avaliacoes WHERE prestador_id = p.id) AS media_avaliacao,
@@ -29,7 +29,8 @@ favoritos.get('/', rota(async (req, res) => {
 
 // POST /api/favoritos/:prestadorId
 favoritos.post('/:prestadorId', rota(async (req, res) => {
-  const p = await get('SELECT id FROM prestadores WHERE id = ?', [req.params.prestadorId]);
+  const prestadorId = idValido(req.params.prestadorId);
+  const p = prestadorId ? await get('SELECT id FROM prestadores WHERE id = ?', [prestadorId]) : null;
   if (!p) return res.status(404).json({ erro: 'Prestador não encontrado.' });
   await run('INSERT INTO favoritos (cliente_id, prestador_id) VALUES (?, ?) ON CONFLICT DO NOTHING', [req.usuario.id, p.id]);
   res.status(201).json({ ok: true });
@@ -37,7 +38,9 @@ favoritos.post('/:prestadorId', rota(async (req, res) => {
 
 // DELETE /api/favoritos/:prestadorId
 favoritos.delete('/:prestadorId', rota(async (req, res) => {
-  await run('DELETE FROM favoritos WHERE cliente_id = ? AND prestador_id = ?', [req.usuario.id, req.params.prestadorId]);
+  const prestadorId = idValido(req.params.prestadorId);
+  if (!prestadorId) return res.status(404).json({ erro: 'Prestador não encontrado.' });
+  await run('DELETE FROM favoritos WHERE cliente_id = ? AND prestador_id = ?', [req.usuario.id, prestadorId]);
   res.json({ ok: true });
 }));
 
@@ -53,7 +56,8 @@ async function meuPrestadorId(usuario) {
 
 // Garante que o usuário participa da conversa
 async function conversaDoUsuario(req, res) {
-  const c = await get('SELECT * FROM conversas WHERE id = ?', [req.params.id]);
+  const conversaId = idValido(req.params.id);
+  const c = conversaId ? await get('SELECT * FROM conversas WHERE id = ?', [conversaId]) : null;
   const meuPrestador = await meuPrestadorId(req.usuario);
   if (!c || (c.cliente_id !== req.usuario.id && c.prestador_id !== meuPrestador)) {
     res.status(404).json({ erro: 'Conversa não encontrada.' });
@@ -71,12 +75,14 @@ conversas.post('/', rota(async (req, res) => {
   let prestadorId;
 
   if (req.usuario.tipo === 'contratante') {
-    const p = await get('SELECT id FROM prestadores WHERE id = ?', [req.body.prestador_id]);
+    const pId = idValido(req.body.prestador_id);
+    const p = pId ? await get('SELECT id FROM prestadores WHERE id = ?', [pId]) : null;
     if (!p) return res.status(404).json({ erro: 'Prestador não encontrado.' });
     clienteId = req.usuario.id;
     prestadorId = p.id;
   } else {
-    const v = await get('SELECT contratante_id FROM vagas WHERE id = ?', [req.body.vaga_id]);
+    const vId = idValido(req.body.vaga_id);
+    const v = vId ? await get('SELECT contratante_id FROM vagas WHERE id = ?', [vId]) : null;
     if (!v) return res.status(404).json({ erro: 'Vaga não encontrada.' });
     prestadorId = await meuPrestadorId(req.usuario);
     if (!prestadorId) return res.status(400).json({ erro: 'Complete seu perfil de prestador primeiro.' });
@@ -121,18 +127,27 @@ conversas.get('/nao-lidas', rota(async (req, res) => {
   res.json({ total });
 }));
 
-// GET /api/conversas/:id/mensagens?depois=ID -> mensagens novas (e marca como lidas)
+// GET /api/conversas/:id/mensagens?depois=ID&com_lidas=1 -> mensagens novas (e marca como lidas)
 conversas.get('/:id/mensagens', rota(async (req, res) => {
   const c = await conversaDoUsuario(req, res);
   if (!c) return;
-  const depois = Number(req.query.depois) || 0;
+  const depois = Math.max(0, Number(req.query.depois) || 0);
   const lista = await all(
     `SELECT m.id, m.texto, m.criado_em, m.lida, m.autor_id = ? AS minha, u.nome AS autor
        FROM mensagens m JOIN usuarios u ON u.id = m.autor_id
       WHERE m.conversa_id = ? AND m.id > ?
       ORDER BY m.id`, [req.usuario.id, c.id, depois]);
   await run('UPDATE mensagens SET lida = 1 WHERE conversa_id = ? AND autor_id <> ? AND lida = 0', [c.id, req.usuario.id]);
-  res.json(lista.map((m) => ({ ...m, minha: !!m.minha })));
+  const mensagens = lista.map((m) => ({ ...m, minha: !!m.minha, lida: !!m.lida }));
+
+  if (req.query.com_lidas === '1') {
+    const r = await get(
+      'SELECT MAX(id) AS ultima_lida FROM mensagens WHERE conversa_id = ? AND autor_id = ? AND lida = 1',
+      [c.id, req.usuario.id]
+    );
+    return res.json({ mensagens, ultima_lida_minha: r?.ultima_lida || 0 });
+  }
+  res.json(mensagens);
 }));
 
 // POST /api/conversas/:id/mensagens { texto }
@@ -142,7 +157,7 @@ conversas.post('/:id/mensagens', rota(async (req, res) => {
   const conteudo = texto(req.body.texto, 1000);
   if (!conteudo) return res.status(400).json({ erro: 'Escreva uma mensagem.' });
   const r = await run('INSERT INTO mensagens (conversa_id, autor_id, texto) VALUES (?, ?, ?)', [c.id, req.usuario.id, conteudo]);
-  res.status(201).json(await get('SELECT id, texto, criado_em, 1 AS minha FROM mensagens WHERE id = ?', [r.id]));
+  res.status(201).json(await get('SELECT id, texto, criado_em, 0 AS lida, 1 AS minha FROM mensagens WHERE id = ?', [r.id]));
 }));
 
 module.exports = { favoritos, conversas };

@@ -5,7 +5,7 @@ Portal de diárias e serviços técnicos (eletricista, encanador, pintor, diaris
 - **Front-end:** HTML5, CSS3 e JavaScript puro (sem framework)
 - **Back-end:** Node.js + Express (API REST)
 - **Banco de dados:** SQLite3 local (arquivo `data/anticlt.db`) no PC, ou PostgreSQL no **Supabase** quando o site está online
-- **Testes:** `node:test` (24 testes automatizados da API)
+- **Testes & CI:** `node:test` (33 testes automatizados da API e do tradutor SQL, executados também via GitHub Actions)
 - **Online:** front e API na **Vercel**, banco no **Supabase** (projeto de estudo, plano gratuito). No PC continua rodando 100% local, sem internet.
 
 > Todos os dados de exemplo (nomes, telefones, empresas e imagens) são **fictícios**.
@@ -50,31 +50,32 @@ Cada área só aceita o seu tipo de conta. A página `/admin` não aparece no me
 ## Funcionalidades
 
 **Área aberta**
-- Landing page (quem somos, público-alvo, vantagens), Como funciona, Termos e privacidade.
-- Portfólio com abas por categoria, busca, filtro por bairro, ordenação (recentes, mais bem avaliados, mais experientes, nome) e paginação no banco ("carregar mais").
-- Fotos em carrossel estilo Instagram; perfil em modal com respostas específicas da categoria, avaliações e contato (chat, WhatsApp, Instagram).
-- Vagas de diária com filtro por categoria.
+- Landing page com mosaico, números em tempo real, vitrine de profissionais em destaque e últimas vagas abertas; Como funciona; Termos e privacidade.
+- Portfólio com abas por categoria, busca tolerante a acentos, filtros por bairro, nota mínima (4★+) e disponibilidade, ordenação, link compartilhável de busca e de perfil direto (`/portfolio?prestador=ID`), skeleton loaders e paginação no banco ("carregar mais").
+- Fotos em carrossel estilo Instagram com legendas e visualização em tela cheia (Lightbox); perfil em modal com respostas específicas da categoria, avaliações e contato (chat, WhatsApp, Instagram).
+- Vagas de diária com busca sem acento, filtro por categoria/bairro, ordenação, paginação, valor estimado opcional e selos de proximidade da data (*Hoje*, *Amanhã*, etc.).
 
 **Cliente** (no banco: `contratante`)
-- Publica, edita, encerra e exclui vagas; vê os interessados.
-- Avalia prestadores (1 a 5 estrelas + comentário), salva favoritos, conversa pelo chat.
+- Publica, edita (com valor estimado), encerra e exclui vagas; vê os interessados com perfil completo em modal e pode marcar o profissional **Selecionado**.
+- Avalia prestadores (1 a 5 estrelas + comentário), salva favoritos, conversa pelo chat (com recibos de leitura `✓` / `✓✓` e separadores de dia).
 
 **Prestador**
-- Cadastro que muda conforme a categoria (ex.: eletricista informa NR-10).
-- Edita perfil, envia fotos, demonstra interesse em vagas, conversa com clientes, vê as avaliações recebidas.
+- Cadastro que muda conforme a categoria (ex.: eletricista informa NR-10) com máscara automática de telefone.
+- Painel com barra de completude do perfil, chave de disponibilidade (*Disponível* / *Agenda sob consulta*), reordenação de fotos (definir capa) e edição de legendas.
+- Envia mensagem de apresentação ao demonstrar interesse em vagas, acompanha quando foi selecionado, conversa com clientes e vê avaliações recebidas.
 
 **Administração** (`/admin` → `/dashboard`)
-- Indicadores, inscrições por dia, serviços mais procurados, prestadores mais vistos e mais bem avaliados.
-- CRUD de usuários (ativar, desativar, excluir) e de categorias.
-- Exportação em CSV (inscrições, procura, vagas) que abre no Excel.
-- Auditoria: registro de logins, cadastros, vagas e ações do admin.
+- Indicadores com comparativo vs período anterior e taxa de conversão em contatos, gráficos SVG acessíveis por mouse/toque/teclado, inscrições por dia, serviços mais procurados, prestadores mais vistos e mais bem avaliados.
+- CRUD de usuários, CRUD completo de categorias (incluindo seletor de ícone e gestão de perguntas específicas `campos_categoria`) e aba de **Moderação** (vagas e avaliações).
+- Exportação em CSV protegida contra *Formula Injection* (inscrições, procura por período ou geral, vagas, avaliações e auditoria).
+- Auditoria completa: logins, cadastros, vagas, seleções, moderação e ações do admin.
 
 **Qualidade e segurança**
-- Senhas com `scrypt` + salt; sessões que expiram em 7 dias; troca de senha derruba as outras sessões.
-- 5 logins errados seguidos bloqueiam aquele e-mail por 15 minutos.
-- Consultas SQL sempre com parâmetros (`?`); o front escapa todo texto antes de exibir (contra XSS).
+- Senhas com `scrypt` + salt; sessões de 7 dias com limpeza automática; troca de senha derruba as outras sessões; redirecionamento seguro contra Open Redirect.
+- Transações atômicas no cadastro e upload de fotos; validação estrita de IDs numéricos (compatível com PostgreSQL); headers de segurança na API e na CDN da Vercel.
+- 5 logins errados seguidos bloqueiam aquele e-mail por 15 minutos; SQL parametrizado; escape contra XSS no front; polling inteligente que pausa em aba oculta.
 - LGPD: aceite dos termos no cadastro (com data), "Baixar meus dados" e "Excluir minha conta" no painel.
-- Testes automatizados da API e documentação em `/docs`.
+- Testes automatizados da API + GitHub Actions CI e documentação em `/docs`.
 
 ---
 
@@ -160,7 +161,7 @@ Para olhar o banco: [DB Browser for SQLite](https://sqlitebrowser.org) abrindo `
 
 ## API
 
-A lista completa, com exemplos de entrada e saída, está em **http://localhost:3001/docs** (fonte: `server/docs.js`). São 48 rotas em 9 grupos: autenticação, categorias, prestadores, avaliações, favoritos, chat, vagas, conta (LGPD) e administração.
+A lista completa, com exemplos de entrada e saída, está em **http://localhost:3001/docs** (fonte: `server/docs.js`). São 58 rotas em 9 grupos: autenticação, categorias e campos específicos, prestadores/fotos, avaliações, favoritos, chat, vagas, conta (LGPD) e administração/moderação.
 
 Rotas protegidas recebem o cabeçalho `Authorization: Bearer <token>`.
 

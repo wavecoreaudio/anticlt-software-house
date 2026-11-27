@@ -1,6 +1,6 @@
 // Ícones em SVG (traço), desenhados para o projeto.
 // Uso no front: icone('raio')  -> devolve a tag <svg> pronta.
-// O mesmo arquivo é usado pelo script que gera as imagens ilustrativas.
+// O mesmo arquivo é usado pelo script que gera as imagens ilustrativas e pelo back-end.
 
 (function (global) {
   const ICONES = {
@@ -29,8 +29,10 @@
     olho: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     x: '<path d="M6 6l12 12M18 6 6 18"/>',
     check: '<path d="m5 12 5 5L20 7"/>',
+    checkDuplo: '<path d="m2 12 4.5 4.5L15 8"/><path d="m9.5 13 3.5 3.5L22 7.5"/>',
     esquerda: '<path d="m15 18-6-6 6-6"/>',
     direita: '<path d="m9 18 6-6-6-6"/>',
+    subir: '<path d="M12 19V5M6 11l6-6 6 6"/>',
     grafico: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
     maleta: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>',
     escudo: '<path d="M12 3 4 6v6c0 5 3.4 8 8 9 4.6-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/>',
@@ -45,6 +47,12 @@
     baixar: '<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',
     lista: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
     documento: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
+    link: '<path d="M10 13a5 5 0 0 0 7.1 0l2.8-2.8a5 5 0 0 0-7.1-7.1L11.2 4.7"/><path d="M14 11a5 5 0 0 0-7.1 0L4.1 13.8a5 5 0 0 0 7.1 7.1l1.6-1.6"/>',
+    expandir: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
+    atualizar: '<path d="M20 11a8 8 0 0 0-14.5-4.6L3 9"/><path d="M3 4v5h5"/><path d="M4 13a8 8 0 0 0 14.5 4.6L21 15"/><path d="M21 20v-5h-5"/>',
+    tag: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.2" fill="currentColor" stroke="none"/>',
+    sliders: '<path d="M4 7h16M4 17h16M9 4v6M15 14v6"/>',
+    alerta: '<path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 2.2 18a2 2 0 0 0 1.7 3h16.2a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
   };
 
   function icone(nome, classe = 'icone') {

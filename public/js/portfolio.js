@@ -1,13 +1,18 @@
-// Portfólio: abas de categoria, busca, filtro por bairro, ordenação,
-// paginação ("carregar mais"), favoritos, perfil com avaliações e chat.
+// Portfólio: abas de categoria, busca sem acento, bairro, nota mínima, disponibilidade,
+// ordenação, paginação ("carregar mais"), link compartilhável de perfil, lightbox, favoritos, avaliações e chat.
 
 const POR_PAGINA = 9;
 const ORDENS = ['recentes', 'avaliacao', 'experiencia', 'nome'];
+const NOTAS_MIN = ['4', '4.5'];
+
 const estado = {
   categoria: parametro('categoria') || 'todos',
   busca: (parametro('busca') || '').trim().slice(0, 60),
   bairro: parametro('bairro') || '',
+  notaMin: NOTAS_MIN.includes(parametro('nota_min')) ? parametro('nota_min') : '',
+  disponivel: parametro('disponivel') === '1',
   ordem: ORDENS.includes(parametro('ordem')) ? parametro('ordem') : 'recentes',
+  prestadorAberto: /^\d+$/.test(parametro('prestador') || '') ? Number(parametro('prestador')) : null,
   pagina: 1,
   paginas: 1,
   total: 0,
@@ -22,10 +27,13 @@ const elAbas = document.getElementById('abas');
 const elLista = document.getElementById('lista');
 const elInfo = document.getElementById('info');
 const elMais = document.getElementById('mais');
+const elProgresso = document.getElementById('progresso-lista');
 const elFiltrosAtivos = document.getElementById('filtros-ativos');
 const elLimparFiltros = document.getElementById('limpar-filtros');
 const elBusca = document.getElementById('busca');
 const elBairro = document.getElementById('bairro');
+const elNotaMin = document.getElementById('nota-min');
+const elDisponivel = document.getElementById('so-disponivel');
 const elOrdem = document.getElementById('ordem');
 
 function atualizarUrlFiltros() {
@@ -34,7 +42,10 @@ function atualizarUrlFiltros() {
     categoria: estado.categoria === 'todos' ? '' : estado.categoria,
     busca: estado.busca,
     bairro: estado.bairro,
+    nota_min: estado.notaMin,
+    disponivel: estado.disponivel ? '1' : '',
     ordem: estado.ordem === 'recentes' ? '' : estado.ordem,
+    prestador: estado.prestadorAberto ? String(estado.prestadorAberto) : '',
   };
   Object.entries(filtros).forEach(([chave, valor]) => {
     if (valor) url.searchParams.set(chave, valor);
@@ -49,6 +60,8 @@ function desenharFiltrosAtivos() {
   if (nomeCategoria) filtros.push(['categoria', `Categoria: ${nomeCategoria}`]);
   if (estado.busca) filtros.push(['busca', `Busca: ${estado.busca}`]);
   if (estado.bairro) filtros.push(['bairro', `Bairro: ${estado.bairro}`]);
+  if (estado.notaMin) filtros.push(['notaMin', `Nota: ${estado.notaMin.replace('.', ',')}★+`]);
+  if (estado.disponivel) filtros.push(['disponivel', 'Só disponíveis']);
   if (estado.ordem !== 'recentes') {
     const nomeOrdem = { avaliacao: 'Mais bem avaliados', experiencia: 'Mais experientes', nome: 'Nome (A–Z)' }[estado.ordem];
     filtros.push(['ordem', `Ordem: ${nomeOrdem}`]);
@@ -65,13 +78,13 @@ function desenharAbas() {
   const total = estado.categorias.reduce((s, c) => s + c.total_prestadores, 0);
   const abas = [{ slug: 'todos', nome: 'Todos', total_prestadores: total }, ...estado.categorias];
   elAbas.innerHTML = abas.map((c) => `
-    <button class="aba ${c.slug === estado.categoria ? 'ativa' : ''}" data-slug="${esc(c.slug)}">
+    <button type="button" class="aba ${c.slug === estado.categoria ? 'ativa' : ''}" data-slug="${esc(c.slug)}">
       ${esc(c.nome)} <span class="contagem">${c.total_prestadores}</span>
     </button>`).join('');
 }
 
 function botaoFavorito(p) {
-  return `<button class="botao-favorito ${p.favorito ? 'ativo' : ''}" data-favorito="${p.id}"
+  return `<button type="button" class="botao-favorito ${p.favorito ? 'ativo' : ''}" data-favorito="${p.id}"
     aria-pressed="${!!p.favorito}" title="${p.favorito ? 'Remover dos salvos' : 'Salvar prestador'}">${icone('coracao')}</button>`;
 }
 
@@ -92,7 +105,10 @@ function cartaoPrestador(p) {
         <div class="linha-flex entre" style="flex-wrap:nowrap;align-items:flex-start">
           <div>
             <div class="post__titulo">${esc(p.titulo)}</div>
-            <span class="texto-fraco">${p.anos_experiencia} ano${p.anos_experiencia === 1 ? '' : 's'} de experiência · ${resumoNota(p.media_avaliacao, p.total_avaliacoes)}</span>
+            <div class="linha-flex" style="gap:8px;margin-top:3px">
+              <span class="texto-fraco">${p.anos_experiencia} ano${p.anos_experiencia === 1 ? '' : 's'} · ${resumoNota(p.media_avaliacao, p.total_avaliacoes)}</span>
+            </div>
+            <div style="margin-top:4px">${seloDisponibilidade(p.disponivel)}</div>
           </div>
           ${botaoFavorito(p)}
         </div>
@@ -100,42 +116,50 @@ function cartaoPrestador(p) {
         ${servicos.length ? `<div class="chips">${servicos.map((s) => `<span class="chip">${esc(s)}</span>`).join('')}</div>` : ''}
         <div class="post__acoes">
           ${p.whatsapp ? `<a class="botao botao--claro botao--pequeno" data-contato href="${linkWhatsapp(p.whatsapp)}" target="_blank" rel="noopener">${icone('whatsapp')} WhatsApp</a>` : ''}
-          <button class="botao botao--pequeno" data-perfil>Ver perfil</button>
+          <button type="button" class="botao botao--pequeno" data-perfil>Ver perfil</button>
         </div>
       </div>
     </article>`;
 }
 
-function desenharLista(acrescentar = false) {
+function desenharLista(acrescentar = false, novosItens = estado.prestadores) {
   const nomeCategoria = estado.categorias.find((c) => c.slug === estado.categoria)?.nome;
   elInfo.textContent = `${estado.total} prestador${estado.total === 1 ? '' : 'es'}${nomeCategoria ? ` em ${nomeCategoria}` : ''}${estado.bairro ? ` no bairro ${estado.bairro}` : ''}${estado.busca ? ` para "${estado.busca}"` : ''}`;
   desenharFiltrosAtivos();
-  elMais.classList.toggle('oculto', estado.pagina >= estado.paginas);
+
+  const temMais = estado.pagina < estado.paginas;
+  elMais.classList.toggle('oculto', !temMais);
+  elProgresso.classList.toggle('oculto', estado.total === 0);
+  if (estado.total > 0) {
+    elProgresso.textContent = `Mostrando ${estado.prestadores.length} de ${estado.total} prestador${estado.total === 1 ? '' : 'es'}`;
+  }
 
   if (estado.prestadores.length === 0) {
     elLista.innerHTML = '<div class="vazio" style="grid-column:1/-1">Nenhum prestador encontrado. Tente outra categoria, bairro ou busca.</div>';
     return;
   }
-  const novos = acrescentar ? estado.prestadores.slice(-POR_PAGINA) : estado.prestadores;
-  const html = novos.map(cartaoPrestador).join('');
+  const html = novosItens.map(cartaoPrestador).join('');
   if (acrescentar) elLista.insertAdjacentHTML('beforeend', html);
   else elLista.innerHTML = html;
   ativarCarrosseis(elLista);
 }
 
-// pagina 1 = recomeça a lista; pagina > 1 = acrescenta no fim
+// pagina 1 = recomeça a lista; pagina > 1 = acrescenta só os itens novos (sem duplicar)
 async function carregarPrestadores(pagina = 1) {
   const params = new URLSearchParams({ categoria: estado.categoria, ordem: estado.ordem, pagina, limite: POR_PAGINA });
   if (estado.busca) params.set('busca', estado.busca);
   if (estado.bairro) params.set('bairro', estado.bairro);
+  if (estado.notaMin) params.set('nota_min', estado.notaMin);
+  if (estado.disponivel) params.set('disponivel', '1');
   elMais.disabled = true;
+  if (pagina === 1) elLista.innerHTML = skeletonPosts(6);
   try {
     const r = await api(`/prestadores?${params}`);
     estado.pagina = r.pagina;
     estado.paginas = r.paginas;
     estado.total = r.total;
     estado.prestadores = pagina === 1 ? r.itens : estado.prestadores.concat(r.itens);
-    desenharLista(pagina > 1);
+    desenharLista(pagina > 1, r.itens);
   } catch (erro) {
     elLista.innerHTML = `<div class="vazio" style="grid-column:1/-1">${esc(erro.message)}</div>`;
   } finally {
@@ -149,17 +173,19 @@ async function camposDaCategoria(id) {
 }
 
 // ---------- Favoritos ----------
-async function alternarFavorito(id, botao) {
+async function alternarFavorito(id) {
   if (!souCliente) {
     avisar(eu ? 'Só clientes podem salvar prestadores.' : 'Entre como cliente para salvar prestadores.', 'erro');
     return;
   }
   const p = estado.prestadores.find((x) => x.id === id);
-  const salvar = !p.favorito;
+  const salvar = p ? !p.favorito : true;
   try {
     await api(`/favoritos/${id}`, { metodo: salvar ? 'POST' : 'DELETE' });
-    p.favorito = salvar;
-    document.querySelectorAll(`[data-favorito="${id}"]`).forEach((b) => { b.outerHTML = botaoFavorito(p); });
+    if (p) p.favorito = salvar;
+    document.querySelectorAll(`[data-favorito="${id}"]`).forEach((b) => {
+      b.outerHTML = botaoFavorito({ id, favorito: salvar });
+    });
     avisar(salvar ? 'Prestador salvo nos seus favoritos.' : 'Removido dos favoritos.');
   } catch (erro) { avisar(erro.message, 'erro'); }
 }
@@ -167,7 +193,7 @@ async function alternarFavorito(id, botao) {
 // ---------- Chat ----------
 async function abrirConversa(prestadorId) {
   if (!souCliente) {
-    location.href = `/login?area=cliente&voltar=${encodeURIComponent('/portfolio')}`;
+    location.href = `/login?area=cliente&voltar=${encodeURIComponent(`/portfolio?prestador=${prestadorId}`)}`;
     return;
   }
   try {
@@ -227,12 +253,14 @@ async function carregarAvaliacoes(caixa, p) {
     e.preventDefault();
     const nota = Number(form.nota.value);
     if (!nota) return avisar('Escolha de 1 a 5 estrelas.', 'erro');
+    const btn = form.querySelector('[type="submit"]');
+    btn.disabled = true;
     try {
       await api(`/prestadores/${p.id}/avaliacoes`, { metodo: 'POST', corpo: { nota, comentario: form.comentario.value } });
       avisar('Avaliação salva. Obrigado!');
       await carregarAvaliacoes(caixa, p);
       atualizarNotaNoCartao(p.id);
-    } catch (erro) { avisar(erro.message, 'erro'); }
+    } catch (erro) { avisar(erro.message, 'erro'); btn.disabled = false; }
   });
   caixa.querySelector('#apagar-avaliacao')?.addEventListener('click', async () => {
     try {
@@ -254,10 +282,19 @@ async function atualizarNotaNoCartao(id) {
   if (cartao) { cartao.outerHTML = cartaoPrestador(p); ativarCarrosseis(elLista); }
 }
 
-// ---------- Perfil em modal ----------
+// ---------- Perfil em modal (com link direto ?prestador=ID + Lightbox) ----------
 async function abrirPerfil(id) {
-  const p = estado.prestadores.find((x) => x.id === id);
-  if (!p) return;
+  let p = estado.prestadores.find((x) => x.id === id);
+  if (!p) {
+    p = await api(`/prestadores/${id}`).catch(() => null);
+    if (!p) {
+      estado.prestadorAberto = null;
+      atualizarUrlFiltros();
+      return avisar('Perfil não encontrado.', 'erro');
+    }
+  }
+  estado.prestadorAberto = p.id;
+  atualizarUrlFiltros();
   registrarAcesso({ tipo: 'visualizacao', prestador_id: p.id });
 
   const campos = await camposDaCategoria(p.categoria_id);
@@ -269,33 +306,45 @@ async function abrirPerfil(id) {
       : esc(valor)}</dd></div>`;
   }).join('');
 
+  const linkPerfil = `${location.origin}/portfolio?prestador=${p.id}`;
+
   const caixa = abrirModal(`
     <div class="perfil-modal">
-      ${htmlCarrossel(p.fotos, p.nome)}
+      ${htmlCarrossel(p.fotos, p.nome, { mostrarLegenda: true, ampliar: true })}
       <div class="perfil-modal__info">
         <div class="linha-flex">
           <div class="avatar avatar--grande">${esc(iniciais(p.nome))}</div>
-          <div style="flex:1">
-            <span class="etiqueta">${esc(p.categoria_nome)}</span>
+          <div style="flex:1;min-width:0">
+            <div class="linha-flex" style="gap:8px">
+              <span class="etiqueta">${esc(p.categoria_nome)}</span>
+              ${seloDisponibilidade(p.disponivel)}
+            </div>
             <h2 style="font-size:26px;font-weight:500;margin:8px 0 0">${esc(p.nome)}</h2>
           </div>
+          <button type="button" class="botao-favorito" id="copiar-link-perfil" title="Copiar link do perfil" aria-label="Copiar link do perfil">${icone('link')}</button>
           ${botaoFavorito(p)}
         </div>
         <div>
           <div class="post__titulo">${esc(p.titulo)} · ${resumoNota(p.media_avaliacao, p.total_avaliacoes)}</div>
-          <div class="post__local">${icone('pin')} ${esc(p.bairro || '')}, ${esc(p.cidade)} · ${p.anos_experiencia} anos de experiência</div>
+          <div class="post__local">${icone('pin')} ${esc(localizacaoPrestador(p.bairro, p.cidade))} · ${p.anos_experiencia} ano${p.anos_experiencia === 1 ? '' : 's'} de experiência</div>
         </div>
         ${p.bio ? `<p class="texto-suave" style="margin:0">${esc(p.bio)}</p>` : ''}
         <dl>${detalhes}</dl>
         <div class="linha-flex" style="margin-top:auto">
-          <button class="botao botao--claro" id="botao-conversar">${icone('chat')} Enviar mensagem</button>
+          <button type="button" class="botao botao--claro" id="botao-conversar">${icone('chat')} Enviar mensagem</button>
           ${p.whatsapp ? `<a class="botao" data-contato href="${linkWhatsapp(p.whatsapp)}" target="_blank" rel="noopener">${icone('whatsapp')} ${esc(formatarTelefone(p.whatsapp))}</a>` : ''}
           ${p.instagram ? `<a class="botao" data-contato href="https://instagram.com/${encodeURIComponent(p.instagram)}" target="_blank" rel="noopener">${icone('instagram')} @${esc(p.instagram)}</a>` : ''}
         </div>
         ${!souCliente ? `<p class="texto-fraco" style="margin:0">${eu ? 'O chat é entre clientes e prestadores.' : 'Para usar o chat, entre como cliente.'}</p>` : ''}
       </div>
-    </div>`);
+    </div>`, {
+    aoFechar: () => {
+      estado.prestadorAberto = null;
+      atualizarUrlFiltros();
+    },
+  });
   ativarCarrosseis(caixa);
+  caixa.querySelector('#copiar-link-perfil').addEventListener('click', () => copiarTexto(linkPerfil, 'Link do perfil copiado!'));
   caixa.querySelectorAll('[data-contato]').forEach((a) =>
     a.addEventListener('click', () => registrarAcesso({ tipo: 'contato', prestador_id: p.id })));
   caixa.querySelector('#botao-conversar').addEventListener('click', () => {
@@ -304,7 +353,7 @@ async function abrirPerfil(id) {
   });
   caixa.addEventListener('click', (e) => {
     const fav = e.target.closest('[data-favorito]');
-    if (fav) alternarFavorito(Number(fav.dataset.favorito), fav);
+    if (fav) alternarFavorito(Number(fav.dataset.favorito));
   });
   carregarAvaliacoes(caixa, p).catch(() => {});
 }
@@ -331,6 +380,12 @@ function removerFiltro(chave) {
   } else if (chave === 'bairro') {
     estado.bairro = '';
     elBairro.value = '';
+  } else if (chave === 'notaMin') {
+    estado.notaMin = '';
+    elNotaMin.value = '';
+  } else if (chave === 'disponivel') {
+    estado.disponivel = false;
+    elDisponivel.checked = false;
   } else if (chave === 'ordem') {
     estado.ordem = 'recentes';
     elOrdem.value = estado.ordem;
@@ -347,19 +402,29 @@ elLimparFiltros.addEventListener('click', () => {
   estado.categoria = 'todos';
   estado.busca = '';
   estado.bairro = '';
+  estado.notaMin = '';
+  estado.disponivel = false;
   estado.ordem = 'recentes';
   elBusca.value = '';
   elBairro.value = '';
+  elNotaMin.value = '';
+  elDisponivel.checked = false;
   elOrdem.value = estado.ordem;
   clearTimeout(atraso);
   atualizarUrlFiltros();
   desenharAbas();
   carregarPrestadores();
 });
+document.getElementById('compartilhar-busca').addEventListener('click', () => {
+  copiarTexto(location.href, 'Link da busca copiado!');
+});
 
 let atraso;
 elBusca.value = estado.busca;
+elNotaMin.value = estado.notaMin;
+elDisponivel.checked = estado.disponivel;
 elOrdem.value = estado.ordem;
+
 elBusca.addEventListener('input', (e) => {
   clearTimeout(atraso);
   atraso = setTimeout(() => {
@@ -370,6 +435,16 @@ elBusca.addEventListener('input', (e) => {
 });
 elBairro.addEventListener('change', (e) => {
   estado.bairro = e.target.value;
+  atualizarUrlFiltros();
+  carregarPrestadores();
+});
+elNotaMin.addEventListener('change', (e) => {
+  estado.notaMin = e.target.value;
+  atualizarUrlFiltros();
+  carregarPrestadores();
+});
+elDisponivel.addEventListener('change', (e) => {
+  estado.disponivel = e.target.checked;
   atualizarUrlFiltros();
   carregarPrestadores();
 });
@@ -385,7 +460,7 @@ elLista.addEventListener('click', (e) => {
   if (!cartao) return;
   const id = Number(cartao.dataset.id);
   const fav = e.target.closest('[data-favorito]');
-  if (fav) return alternarFavorito(id, fav);
+  if (fav) return alternarFavorito(id);
   if (e.target.closest('[data-contato]')) return registrarAcesso({ tipo: 'contato', prestador_id: id });
   if (e.target.closest('[data-perfil]') || e.target.closest('.carrossel__trilho img')) abrirPerfil(id);
 });
@@ -405,5 +480,6 @@ elLista.addEventListener('click', (e) => {
     desenharAbas();
     document.querySelector('.aba.ativa')?.scrollIntoView({ inline: 'center', block: 'nearest' });
   } catch { /* abas ficam vazias */ }
-  carregarPrestadores();
+  await carregarPrestadores();
+  if (estado.prestadorAberto) abrirPerfil(estado.prestadorAberto);
 })();

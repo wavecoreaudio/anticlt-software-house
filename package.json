@@ -1,6 +1,6 @@
 {
   "name": "anti-clt-faculdade",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "description": "ANTI CLT Web System - portal de diárias e serviços técnicos (projeto da matéria de Software House)",
   "main": "server/server.js",
   "scripts": {

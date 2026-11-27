@@ -105,18 +105,18 @@ const CONTRATANTES = [
   ['Hotel Rio Branco Express', 'manutencao@hotelrb.exemplo'],
 ];
 
-// [contratante (índice), categoria, titulo, descricao, dias até o serviço, horário]
+// [contratante (índice), categoria, titulo, descricao, dias até o serviço, horário, valor_estimado]
 const VAGAS = [
-  [0, 'eletricista', 'Troca de iluminação da loja', 'Substituir 20 lâmpadas tubulares por LED e revisar duas tomadas do caixa.', 3, '08h às 12h'],
-  [1, 'jardinagem', 'Corte de grama das áreas comuns', 'Área de aproximadamente 600 m². Precisa trazer roçadeira.', 2, '07h às 16h'],
-  [1, 'pintor', 'Pintura do salão de festas', 'Salão de 80 m², paredes internas. Tinta fornecida pelo condomínio.', 6, '08h às 17h'],
-  [2, 'limpeza', 'Diarista para limpeza pesada', 'Limpeza completa da cozinha industrial antes da vistoria.', 1, '14h às 20h'],
-  [2, 'ar-condicionado', 'Higienização de 3 splits', 'Três aparelhos de 12.000 BTUs na área de atendimento.', 4, 'Manhã'],
-  [3, 'montador', 'Montagem de 6 estações de trabalho', 'Mesas e gaveteiros novos ainda na caixa.', 5, '08h às 18h'],
-  [4, 'encanador', 'Vazamento embaixo da pia', 'Vazamento no sifão e no registro da cozinha.', 1, 'A combinar'],
-  [5, 'pedreiro', 'Reparo de piso no corredor', 'Trocar cerca de 15 peças de porcelanato soltas.', 7, '08h às 17h'],
-  [5, 'eletricista', 'Revisão do quadro do 2º andar', 'Disjuntores desarmando com frequência. Fazer diagnóstico e reparo.', 3, '09h às 15h'],
-  [0, 'encanador', 'Instalação de bebedouro', 'Instalar ponto de água para bebedouro no depósito.', 8, 'Tarde'],
+  [0, 'eletricista', 'Troca de iluminação da loja', 'Substituir 20 lâmpadas tubulares por LED e revisar duas tomadas do caixa.', 3, '08h às 12h', 'R$ 220/diária'],
+  [1, 'jardinagem', 'Corte de grama das áreas comuns', 'Área de aproximadamente 600 m². Precisa trazer roçadeira.', 2, '07h às 16h', 'R$ 250/diária'],
+  [1, 'pintor', 'Pintura do salão de festas', 'Salão de 80 m², paredes internas. Tinta fornecida pelo condomínio.', 6, '08h às 17h', 'R$ 300/dia'],
+  [2, 'limpeza', 'Diarista para limpeza pesada', 'Limpeza completa da cozinha industrial antes da vistoria.', 1, '14h às 20h', 'R$ 180/diária'],
+  [2, 'ar-condicionado', 'Higienização de 3 splits', 'Três aparelhos de 12.000 BTUs na área de atendimento.', 4, 'Manhã', 'R$ 360 total'],
+  [3, 'montador', 'Montagem de 6 estações de trabalho', 'Mesas e gaveteiros novos ainda na caixa.', 5, '08h às 18h', 'R$ 280/diária'],
+  [4, 'encanador', 'Vazamento embaixo da pia', 'Vazamento no sifão e no registro da cozinha.', 1, 'A combinar', 'A combinar'],
+  [5, 'pedreiro', 'Reparo de piso no corredor', 'Trocar cerca de 15 peças de porcelanato soltas.', 7, '08h às 17h', 'R$ 260/dia'],
+  [5, 'eletricista', 'Revisão do quadro do 2º andar', 'Disjuntores desarmando com frequência. Fazer diagnóstico e reparo.', 3, '09h às 15h', 'R$ 240/diária'],
+  [0, 'encanador', 'Instalação de bebedouro', 'Instalar ponto de água para bebedouro no depósito.', 8, 'Tarde', 'R$ 150'],
 ];
 
 // Peso de procura por categoria (para a dashboard ter um ranking interessante)
@@ -181,11 +181,12 @@ async function semear() {
         : sortear(opcoes);
     }
 
+    const disponivel = i === 5 || i === 13 ? 0 : 1;
     const p = await run(
-      `INSERT INTO prestadores (usuario_id, categoria_id, titulo, bio, bairro, whatsapp, instagram, anos_experiencia, dados_especificos, criado_em)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT criado_em FROM usuarios WHERE id = ?))`,
+      `INSERT INTO prestadores (usuario_id, categoria_id, titulo, bio, bairro, whatsapp, instagram, anos_experiencia, disponivel, dados_especificos, criado_em)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT criado_em FROM usuarios WHERE id = ?))`,
       [u.id, idCategoria[slug], titulo, bio, sortear(BAIRROS), telefone, `${primeiroNome}.${sobrenome}.demo`,
-       anos, JSON.stringify(especificos), u.id]
+       anos, disponivel, JSON.stringify(especificos), u.id]
     );
     idPrestadores[i] = p.id;
 
@@ -200,28 +201,31 @@ async function semear() {
 
   // Vagas
   const idVagas = [];
-  for (const [ci, slug, titulo, descricao, emDias, horario] of VAGAS) {
+  for (const [ci, slug, titulo, descricao, emDias, horario, valorEstimado] of VAGAS) {
     const r = await run(
-      `INSERT INTO vagas (contratante_id, categoria_id, titulo, descricao, bairro, data_servico, horario, criado_em)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [idContratantes[ci], idCategoria[slug], titulo, descricao, sortear(BAIRROS), diaFuturo(emDias), horario,
+      `INSERT INTO vagas (contratante_id, categoria_id, titulo, descricao, bairro, data_servico, horario, valor_estimado, criado_em)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [idContratantes[ci], idCategoria[slug], titulo, descricao, sortear(BAIRROS), diaFuturo(emDias), horario, valorEstimado,
        diasAtras(Math.floor(aleatorio() * 6))]
     );
     idVagas.push({ id: r.id, slug });
   }
   // Uma vaga antiga já encerrada
   await run(
-    `INSERT INTO vagas (contratante_id, categoria_id, titulo, descricao, bairro, data_servico, horario, status, criado_em)
-     VALUES (?, ?, 'Faxina de fim de ano', 'Serviço concluído.', 'Centro', ?, '08h às 17h', 'encerrada', ?)`,
+    `INSERT INTO vagas (contratante_id, categoria_id, titulo, descricao, bairro, data_servico, horario, valor_estimado, status, criado_em)
+     VALUES (?, ?, 'Faxina de fim de ano', 'Serviço concluído.', 'Centro', ?, '08h às 17h', 'R$ 160/diária', 'encerrada', ?)`,
     [idContratantes[3], idCategoria.limpeza, diaFuturo(-10), diasAtras(15)]
   );
 
   // Interesses: prestadores da mesma categoria se interessam pelas vagas
+  let marcouSelecionado = false;
   for (const vaga of idVagas) {
     for (let i = 0; i < PRESTADORES.length; i++) {
       if (PRESTADORES[i][1] === vaga.slug && aleatorio() > 0.25) {
-        await run('INSERT INTO interesses (vaga_id, prestador_id, mensagem, criado_em) VALUES (?, ?, ?, ?)',
-          [vaga.id, idPrestadores[i], 'Tenho disponibilidade nesse dia.', diasAtras(Math.floor(aleatorio() * 3))]);
+        const status = !marcouSelecionado && i === 0 ? 'selecionado' : 'pendente';
+        if (status === 'selecionado') marcouSelecionado = true;
+        await run('INSERT INTO interesses (vaga_id, prestador_id, mensagem, status, criado_em) VALUES (?, ?, ?, ?, ?)',
+          [vaga.id, idPrestadores[i], 'Tenho disponibilidade nesse dia e levo ferramentas.', status, diasAtras(Math.floor(aleatorio() * 3))]);
       }
     }
   }

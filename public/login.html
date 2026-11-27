@@ -109,7 +109,9 @@
       e.preventDefault();
       mensagem.innerHTML = '';
       const botao = document.getElementById('botao-entrar');
+      const textoOriginal = botao.textContent;
       botao.disabled = true;
+      botao.textContent = 'Entrando…';
       try {
         const { token, usuario } = await api('/auth/login', {
           metodo: 'POST',
@@ -117,10 +119,12 @@
         });
         sessao.salvar(token, usuario);
         const voltar = parametro('voltar');
-        location.href = voltar && voltar.startsWith('/') && !voltar.startsWith('/dashboard') ? voltar : '/painel';
+        const destinoSeguro = voltar && voltar.startsWith('/') && !voltar.startsWith('//') && !voltar.startsWith('/dashboard');
+        location.href = destinoSeguro ? voltar : '/painel';
       } catch (erro) {
         mensagem.innerHTML = `<div class="alerta alerta--erro">${esc(erro.message)}</div>`;
         botao.disabled = false;
+        botao.textContent = textoOriginal;
       }
     });
 

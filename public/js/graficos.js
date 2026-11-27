@@ -1,6 +1,6 @@
 // Gráficos em SVG feitos à mão (sem biblioteca externa).
 // Uma série por gráfico, barras finas com ponta arredondada,
-// grade discreta e dica (tooltip) ao passar o mouse.
+// grade discreta e dica (tooltip) acessível por mouse, toque e teclado.
 
 function escalaBonita(maximo, passos = 4) {
   if (maximo <= 0) return { topo: passos, passo: 1 };
@@ -27,23 +27,47 @@ function ligarDica(container) {
   if (!dica) {
     dica = document.createElement('div');
     dica.className = 'dica-grafico oculto';
+    dica.setAttribute('role', 'tooltip');
     container.appendChild(dica);
   }
-  container.querySelectorAll('[data-dica]').forEach((alvo) => {
+  let barraAtiva = null;
+
+  const esconder = () => {
+    dica.classList.add('oculto');
+    barraAtiva?.classList.remove('realce');
+    barraAtiva = null;
+  };
+
+  const mostrar = (alvo) => {
     const barra = alvo.nextElementSibling;
-    alvo.addEventListener('mouseenter', () => {
-      const caixa = container.getBoundingClientRect();
-      const b = barra.getBoundingClientRect();
-      dica.innerHTML = alvo.dataset.dica;
-      dica.style.left = `${b.left - caixa.left + b.width / 2}px`;
-      dica.style.top = `${b.top - caixa.top}px`;
-      dica.classList.remove('oculto');
-      barra.classList.add('realce');
+    if (!barra) return;
+    if (barraAtiva && barraAtiva !== barra) barraAtiva.classList.remove('realce');
+    const caixa = container.getBoundingClientRect();
+    const b = barra.getBoundingClientRect();
+    dica.innerHTML = alvo.dataset.dica;
+    const xCentro = Math.max(56, Math.min(caixa.width - 56, b.left - caixa.left + b.width / 2));
+    dica.style.left = `${xCentro}px`;
+    dica.style.top = `${Math.max(12, b.top - caixa.top)}px`;
+    dica.classList.remove('oculto');
+    barra.classList.add('realce');
+    barraAtiva = barra;
+  };
+
+  container.querySelectorAll('[data-dica]').forEach((alvo) => {
+    alvo.addEventListener('mouseenter', () => mostrar(alvo));
+    alvo.addEventListener('mouseleave', esconder);
+    alvo.addEventListener('focus', () => mostrar(alvo));
+    alvo.addEventListener('blur', esconder);
+    alvo.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const barra = alvo.nextElementSibling;
+      if (barraAtiva === barra && !dica.classList.contains('oculto')) esconder();
+      else mostrar(alvo);
     });
-    alvo.addEventListener('mouseleave', () => {
-      dica.classList.add('oculto');
-      barra.classList.remove('realce');
-    });
+  });
+
+  container.addEventListener('click', (e) => {
+    if (!e.target.closest('[data-dica]')) esconder();
   });
 }
 
@@ -66,7 +90,7 @@ function graficoColunas(container, dados, { altura = 250 } = {}) {
   }
   dados.forEach((d, i) => {
     const x = m.esq + i * slot + (slot - larguraBarra) / 2;
-    svg += `<rect class="barra-alvo" data-dica="${esc(d.dica)}" x="${m.esq + i * slot}" y="${m.topo}" width="${slot}" height="${areaA}"/>`;
+    svg += `<rect class="barra-alvo" tabindex="0" aria-label="${esc(`${d.rotulo}: ${d.valor}`)}" data-dica="${esc(d.dica)}" x="${m.esq + i * slot}" y="${m.topo}" width="${slot}" height="${areaA}"/>`;
     svg += `<path class="barra" d="${caminhoBarraVertical(x, y(d.valor), larguraBarra, areaA + m.topo - y(d.valor))}"/>`;
     if (i % cadaQuantos === 0 || i === dados.length - 1) {
       svg += `<g class="eixo"><text x="${x + larguraBarra / 2}" y="${altura - 6}" text-anchor="middle">${esc(d.rotulo)}</text></g>`;
@@ -92,7 +116,7 @@ function graficoBarras(container, dados) {
     const yb = m.topo + i * linha + (linha - alturaBarra) / 2;
     const l = (d.valor / max) * areaL;
     svg += `<text class="rotulo-cat" x="0" y="${yb + alturaBarra - 2}">${esc(d.rotulo)}</text>`;
-    svg += `<rect class="barra-alvo" data-dica="${esc(d.dica)}" x="${m.esq}" y="${m.topo + i * linha}" width="${areaL + m.dir}" height="${linha}"/>`;
+    svg += `<rect class="barra-alvo" tabindex="0" aria-label="${esc(`${d.rotulo}: ${d.valor}`)}" data-dica="${esc(d.dica)}" x="${m.esq}" y="${m.topo + i * linha}" width="${areaL + m.dir}" height="${linha}"/>`;
     svg += `<path class="barra" d="${caminhoBarraHorizontal(m.esq, yb, Math.max(l, 2), alturaBarra)}"/>`;
     svg += `<text class="rotulo-valor" x="${m.esq + Math.max(l, 2) + 8}" y="${yb + alturaBarra - 2}">${d.valor}</text>`;
   });

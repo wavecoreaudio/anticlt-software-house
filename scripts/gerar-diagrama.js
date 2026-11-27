@@ -81,7 +81,7 @@ for (const [nome, b] of Object.entries(caixas)) {
 
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${larguraTotal} ${alturaTotal}" width="${larguraTotal}" height="${alturaTotal}" font-family="Inter, Segoe UI, Arial, sans-serif">
   <rect width="100%" height="100%" fill="#fff"/>
-  <text x="${MARGEM}" y="${MARGEM + 6}" font-size="18" font-weight="600" fill="#0a0a0b">ANTI CLT Web System — modelo do banco (SQLite3)</text>
+  <text x="${MARGEM}" y="${MARGEM + 6}" font-size="18" font-weight="600" fill="#0a0a0b">ANTI CLT Web System — modelo do banco (SQLite3 / PostgreSQL)</text>
   <text x="${larguraTotal - MARGEM}" y="${MARGEM + 6}" font-size="12" fill="#71717a" text-anchor="end">PK = chave primária · FK = chave estrangeira · seta aponta para a tabela referenciada</text>
   ${linhas}
   ${tabelasSvg}

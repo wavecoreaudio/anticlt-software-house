@@ -32,6 +32,12 @@
         <div class="filtros-extra">
           <label><span class="sr-only">Bairro</span>
             <select class="entrada" id="bairro"><option value="">Todos os bairros</option></select></label>
+          <label><span class="sr-only">Nota mínima</span>
+            <select class="entrada" id="nota-min">
+              <option value="">Qualquer nota</option>
+              <option value="4">4★ ou mais</option>
+              <option value="4.5">4,5★ ou mais</option>
+            </select></label>
           <label><span class="sr-only">Ordenar</span>
             <select class="entrada" id="ordem">
               <option value="recentes">Mais recentes</option>
@@ -39,15 +45,25 @@
               <option value="experiencia">Mais experientes</option>
               <option value="nome">Nome (A–Z)</option>
             </select></label>
+          <label class="filtro-check">
+            <input type="checkbox" id="so-disponivel">
+            <span>Só disponíveis</span>
+          </label>
         </div>
       </div>
       <div class="resultado-cabecalho">
         <p class="resultado-info" id="info" aria-live="polite"></p>
         <div class="filtros-ativos" id="filtros-ativos" aria-label="Filtros aplicados"></div>
         <button class="limpar-filtros oculto" id="limpar-filtros" type="button">Limpar filtros</button>
+        <button class="botao botao--pequeno" id="compartilhar-busca" type="button" title="Copiar link com os filtros atuais">
+          <i data-icone="link"></i> Compartilhar busca
+        </button>
       </div>
-      <div class="grade-posts" id="lista"><p class="carregando">Carregando prestadores…</p></div>
-      <div class="carregar-mais"><button class="botao oculto" id="mais">Carregar mais</button></div>
+      <div class="grade-posts" id="lista"></div>
+      <div class="carregar-mais">
+        <span class="texto-fraco oculto" id="progresso-lista"></span>
+        <button class="botao oculto" id="mais" type="button">Carregar mais</button>
+      </div>
     </section>
   </main>
 

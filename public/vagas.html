@@ -29,9 +29,37 @@
     </section>
 
     <section class="container" style="padding-bottom:110px">
-      <div class="barra-filtros"><nav class="abas" id="abas" aria-label="Categorias"></nav></div>
-      <p class="resultado-info" id="info"></p>
-      <div class="lista-vagas" id="lista"><p class="carregando">Carregando vagas…</p></div>
+      <nav class="abas" id="abas" aria-label="Categorias" style="margin-bottom:16px"></nav>
+      <div class="barra-filtros">
+        <label class="busca">
+          <span class="sr-only">Buscar vagas</span>
+          <i data-icone="busca"></i>
+          <input class="entrada" type="search" id="busca" maxlength="60" placeholder="Buscar por título, bairro ou cliente">
+        </label>
+        <div class="filtros-extra">
+          <label><span class="sr-only">Bairro</span>
+            <select class="entrada" id="bairro"><option value="">Todos os bairros</option></select></label>
+          <label><span class="sr-only">Ordenar</span>
+            <select class="entrada" id="ordem">
+              <option value="data">Data do serviço</option>
+              <option value="recentes">Mais recentes</option>
+              <option value="interessados">Mais interessados</option>
+            </select></label>
+        </div>
+      </div>
+      <div class="resultado-cabecalho">
+        <p class="resultado-info" id="info" aria-live="polite"></p>
+        <div class="filtros-ativos" id="filtros-ativos" aria-label="Filtros aplicados"></div>
+        <button class="limpar-filtros oculto" id="limpar-filtros" type="button">Limpar filtros</button>
+        <button class="botao botao--pequeno" id="compartilhar-busca" type="button" title="Copiar link com os filtros atuais">
+          <i data-icone="link"></i> Compartilhar busca
+        </button>
+      </div>
+      <div class="lista-vagas" id="lista"></div>
+      <div class="carregar-mais">
+        <span class="texto-fraco oculto" id="progresso-vagas"></span>
+        <button class="botao oculto" id="mais" type="button">Carregar mais</button>
+      </div>
     </section>
   </main>
 

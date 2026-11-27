@@ -60,9 +60,18 @@ async function exigirLogin(req, res, next) {
   }
 }
 
-// Apaga sessões vencidas (chamado quando o servidor sobe)
+// Apaga sessões vencidas (chamado quando o servidor sobe e periodicamente na Vercel)
 function limparSessoesVencidas() {
   return run("DELETE FROM sessoes WHERE criado_em < datetime('now', 'localtime', ?)", [`-${DIAS_SESSAO} days`]);
+}
+
+let ultimaLimpezaSessoes = 0;
+const INTERVALO_LIMPEZA_MS = 6 * 60 * 60 * 1000;
+function limparSessoesSeNecessario() {
+  const agora = Date.now();
+  if (agora - ultimaLimpezaSessoes < INTERVALO_LIMPEZA_MS) return;
+  ultimaLimpezaSessoes = agora;
+  limparSessoesVencidas().catch(() => {});
 }
 
 // ---------- Limite de tentativas de login (contra força bruta) ----------
@@ -116,5 +125,5 @@ async function lerLoginOpcional(req, res, next) {
 
 module.exports = {
   gerarHash, conferirSenha, criarSessao, exigirLogin, exigirTipo, lerLoginOpcional,
-  limparSessoesVencidas, loginBloqueado, registrarErroLogin, limparErrosLogin,
+  limparSessoesVencidas, limparSessoesSeNecessario, loginBloqueado, registrarErroLogin, limparErrosLogin,
 };

@@ -1,13 +1,13 @@
-// Portfólio público de prestadores + área do prestador (perfil e fotos)
+// Portfólio público de prestadores + área do prestador (perfil, fotos e avaliações)
 
 const fs = require('fs');
 const path = require('path');
 const express = require('express');
-const { all, get, run } = require('../db');
+const { all, get, run, transacao, sqlBuscaSemAcento } = require('../db');
 const { exigirLogin, exigirTipo, lerLoginOpcional } = require('../auth');
 const { registrar } = require('../auditoria');
 const { validarCamposCategoria } = require('./auth');
-const { rota, texto, soDigitos, lerJSON } = require('./util');
+const { rota, texto, idValido, normalizarBusca, soDigitos, lerJSON } = require('./util');
 
 const router = express.Router();
 const PASTA_UPLOADS = path.join(__dirname, '..', '..', 'public', 'uploads');
@@ -19,13 +19,14 @@ async function montarPrestadores(linhas) {
   if (linhas.length === 0) return [];
   const ids = linhas.map((l) => l.id);
   const fotos = await all(
-    `SELECT id, prestador_id, caminho, legenda FROM fotos
+    `SELECT id, prestador_id, caminho, legenda, ordem FROM fotos
       WHERE prestador_id IN (${ids.map(() => '?').join(',')})
       ORDER BY ordem, id`,
     ids
   );
   return linhas.map((l) => ({
     ...l,
+    disponivel: l.disponivel === undefined ? true : !!l.disponivel,
     dados_especificos: lerJSON(l.dados_especificos, {}),
     fotos: fotos.filter((f) => f.prestador_id === l.id),
   }));
@@ -33,7 +34,7 @@ async function montarPrestadores(linhas) {
 
 const SELECT_PRESTADOR = `
   SELECT p.id, p.titulo, p.bio, p.bairro, p.cidade, p.whatsapp, p.instagram,
-         p.anos_experiencia, p.dados_especificos, p.criado_em,
+         p.anos_experiencia, p.disponivel, p.dados_especificos, p.criado_em,
          u.nome, c.id AS categoria_id, c.slug AS categoria_slug, c.nome AS categoria_nome,
          (SELECT ROUND(AVG(a.nota), 1) FROM avaliacoes a WHERE a.prestador_id = p.id) AS media_avaliacao,
          (SELECT COUNT(*) FROM avaliacoes a WHERE a.prestador_id = p.id)             AS total_avaliacoes
@@ -49,7 +50,7 @@ const ORDENS = {
   nome: 'lower(u.nome)',
 };
 
-// GET /api/prestadores?categoria=&busca=&bairro=&ordem=&pagina=1&limite=9
+// GET /api/prestadores?categoria=&busca=&bairro=&nota_min=&disponivel=&ordem=&pagina=1&limite=9
 // Devolve { itens, total, pagina, paginas, limite } (paginação feita no banco)
 router.get('/', lerLoginOpcional, rota(async (req, res) => {
   const filtros = ['u.ativo = 1'];
@@ -57,16 +58,24 @@ router.get('/', lerLoginOpcional, rota(async (req, res) => {
 
   if (req.query.categoria && req.query.categoria !== 'todos') {
     filtros.push('c.slug = ?');
-    params.push(req.query.categoria);
+    params.push(String(req.query.categoria).slice(0, 60));
   }
   if (req.query.bairro) {
     filtros.push('p.bairro = ?');
     params.push(String(req.query.bairro).slice(0, 80));
   }
-  if (req.query.busca) {
-    filtros.push('(u.nome LIKE ? OR p.titulo LIKE ? OR p.bairro LIKE ? OR c.nome LIKE ?)');
-    const termo = `%${String(req.query.busca).slice(0, 60)}%`;
-    params.push(termo, termo, termo, termo);
+  if (req.query.disponivel === '1' || req.query.disponivel === 'true') {
+    filtros.push('p.disponivel = 1');
+  }
+  const notaMin = Number(req.query.nota_min);
+  if (notaMin >= 1 && notaMin <= 5) {
+    filtros.push('COALESCE((SELECT AVG(a.nota) FROM avaliacoes a WHERE a.prestador_id = p.id), 0) >= ?');
+    params.push(notaMin);
+  }
+  const buscaNorm = normalizarBusca(req.query.busca, 60);
+  if (buscaNorm) {
+    filtros.push(sqlBuscaSemAcento(['u.nome', 'p.titulo', 'p.bairro', 'c.nome', 'p.bio']));
+    params.push(`%${buscaNorm}%`);
   }
 
   const limite = Math.max(1, Math.min(30, Number(req.query.limite) || 9));
@@ -97,7 +106,7 @@ router.get('/', lerLoginOpcional, rota(async (req, res) => {
 router.get('/bairros', rota(async (req, res) => {
   const linhas = await all(`
     SELECT p.bairro, COUNT(*) AS total FROM prestadores p JOIN usuarios u ON u.id = p.usuario_id
-     WHERE u.ativo = 1 AND p.bairro IS NOT NULL GROUP BY p.bairro ORDER BY p.bairro`);
+     WHERE u.ativo = 1 AND p.bairro IS NOT NULL AND p.bairro <> '' GROUP BY p.bairro ORDER BY p.bairro`);
   res.json(linhas);
 }));
 
@@ -119,8 +128,8 @@ router.put('/eu/perfil', exigirLogin, exigirTipo('prestador'), rota(async (req, 
   if (!atual) return res.status(404).json({ erro: 'Perfil não encontrado.' });
 
   const b = req.body;
-  const categoriaId = b.categoria_id ? Number(b.categoria_id) : atual.categoria_id;
-  if (!(await get('SELECT id FROM categorias WHERE id = ?', [categoriaId]))) {
+  const categoriaId = b.categoria_id !== undefined ? idValido(b.categoria_id) : atual.categoria_id;
+  if (!categoriaId || !(await get('SELECT id FROM categorias WHERE id = ?', [categoriaId]))) {
     return res.status(400).json({ erro: 'Categoria inválida.' });
   }
 
@@ -131,9 +140,12 @@ router.put('/eu/perfil', exigirLogin, exigirTipo('prestador'), rota(async (req, 
     especificos = JSON.stringify(v.dados);
   }
 
+  const disponivel = b.disponivel !== undefined ? (b.disponivel ? 1 : 0) : atual.disponivel;
+  const nomeLimpo = texto(b.nome, 80);
+
   await run(
     `UPDATE prestadores SET categoria_id = ?, titulo = ?, bio = ?, bairro = ?, whatsapp = ?,
-            instagram = ?, anos_experiencia = ?, dados_especificos = ?
+            instagram = ?, anos_experiencia = ?, disponivel = ?, dados_especificos = ?
       WHERE id = ?`,
     [
       categoriaId,
@@ -143,11 +155,12 @@ router.put('/eu/perfil', exigirLogin, exigirTipo('prestador'), rota(async (req, 
       b.whatsapp !== undefined ? soDigitos(b.whatsapp) : atual.whatsapp,
       b.instagram !== undefined ? (texto(b.instagram, 60)?.replace(/^@/, '') || null) : atual.instagram,
       b.anos_experiencia !== undefined ? Math.max(0, Math.min(60, Number(b.anos_experiencia) || 0)) : atual.anos_experiencia,
+      disponivel,
       especificos,
       atual.id,
     ]
   );
-  if (b.nome) await run('UPDATE usuarios SET nome = ? WHERE id = ?', [texto(b.nome, 80), req.usuario.id]);
+  if (nomeLimpo) await run('UPDATE usuarios SET nome = ? WHERE id = ?', [nomeLimpo, req.usuario.id]);
 
   const linha = await get(`${SELECT_PRESTADOR} WHERE p.id = ?`, [atual.id]);
   res.json((await montarPrestadores([linha]))[0]);
@@ -167,21 +180,64 @@ router.post('/eu/fotos', exigirLogin, exigirTipo('prestador'), rota(async (req, 
   const buffer = Buffer.from(match[2], 'base64');
   if (buffer.length > MAX_BYTES) return res.status(400).json({ erro: 'Imagem muito grande (máx. 3 MB).' });
 
-  // A imagem fica guardada no próprio banco (coluna "dados").
-  // Assim funciona igual no PC e na Vercel, onde não dá para gravar arquivos.
+  // A imagem fica guardada no próprio banco (coluna "dados") numa transação atômica.
   const tipo = match[1] === 'jpg' ? 'jpeg' : match[1];
-  const r = await run('INSERT INTO fotos (prestador_id, caminho, legenda, ordem, dados) VALUES (?, ?, ?, ?, ?)',
-    [prestador.id, '', texto(req.body.legenda, 120), total, `data:image/${tipo};base64,${buffer.toString('base64')}`]);
-  await run('UPDATE fotos SET caminho = ? WHERE id = ?', [`/api/fotos/${r.id}`, r.id]);
-  res.status(201).json(await get('SELECT id, prestador_id, caminho, legenda, ordem FROM fotos WHERE id = ?', [r.id]));
+  const foto = await transacao(async (tx) => {
+    const r = await tx.run('INSERT INTO fotos (prestador_id, caminho, legenda, ordem, dados) VALUES (?, ?, ?, ?, ?)',
+      [prestador.id, '', texto(req.body.legenda, 120), total, `data:image/${tipo};base64,${buffer.toString('base64')}`]);
+    await tx.run('UPDATE fotos SET caminho = ? WHERE id = ?', [`/api/fotos/${r.id}`, r.id]);
+    return tx.get('SELECT id, prestador_id, caminho, legenda, ordem FROM fotos WHERE id = ?', [r.id]);
+  });
+  res.status(201).json(foto);
+}));
+
+// PUT /api/prestadores/eu/fotos/ordem -> reordena as fotos do carrossel (a primeira vira capa)
+router.put('/eu/fotos/ordem', exigirLogin, exigirTipo('prestador'), rota(async (req, res) => {
+  const prestador = await get('SELECT id FROM prestadores WHERE usuario_id = ?', [req.usuario.id]);
+  if (!prestador) return res.status(404).json({ erro: 'Perfil não encontrado.' });
+
+  const ids = Array.isArray(req.body.ids) ? req.body.ids.map(idValido).filter(Boolean) : [];
+  if (!ids.length) return res.status(400).json({ erro: 'Informe a nova ordem das fotos.' });
+
+  const minhas = await all('SELECT id FROM fotos WHERE prestador_id = ?', [prestador.id]);
+  const meusIds = new Set(minhas.map((f) => f.id));
+  const unicos = [...new Set(ids)].filter((id) => meusIds.has(id));
+  if (unicos.length !== minhas.length) {
+    return res.status(400).json({ erro: 'Lista de fotos inválida para este perfil.' });
+  }
+
+  await transacao(async (tx) => {
+    for (let i = 0; i < unicos.length; i++) {
+      await tx.run('UPDATE fotos SET ordem = ? WHERE id = ? AND prestador_id = ?', [i, unicos[i], prestador.id]);
+    }
+  });
+  res.json(await all('SELECT id, prestador_id, caminho, legenda, ordem FROM fotos WHERE prestador_id = ? ORDER BY ordem, id', [prestador.id]));
+}));
+
+// PATCH /api/prestadores/eu/fotos/:fotoId -> edita a legenda de uma foto
+router.patch('/eu/fotos/:fotoId', exigirLogin, exigirTipo('prestador'), rota(async (req, res) => {
+  const fotoId = idValido(req.params.fotoId);
+  if (!fotoId) return res.status(404).json({ erro: 'Foto não encontrada.' });
+  const foto = await get(
+    `SELECT f.id FROM fotos f JOIN prestadores p ON p.id = f.prestador_id
+      WHERE f.id = ? AND p.usuario_id = ?`,
+    [fotoId, req.usuario.id]
+  );
+  if (!foto) return res.status(404).json({ erro: 'Foto não encontrada.' });
+
+  const legenda = texto(req.body.legenda, 120);
+  await run('UPDATE fotos SET legenda = ? WHERE id = ?', [legenda, foto.id]);
+  res.json(await get('SELECT id, prestador_id, caminho, legenda, ordem FROM fotos WHERE id = ?', [foto.id]));
 }));
 
 // DELETE /api/prestadores/eu/fotos/:fotoId
 router.delete('/eu/fotos/:fotoId', exigirLogin, exigirTipo('prestador'), rota(async (req, res) => {
+  const fotoId = idValido(req.params.fotoId);
+  if (!fotoId) return res.status(404).json({ erro: 'Foto não encontrada.' });
   const foto = await get(
     `SELECT f.id, f.caminho FROM fotos f JOIN prestadores p ON p.id = f.prestador_id
       WHERE f.id = ? AND p.usuario_id = ?`,
-    [req.params.fotoId, req.usuario.id]
+    [fotoId, req.usuario.id]
   );
   if (!foto) return res.status(404).json({ erro: 'Foto não encontrada.' });
 
@@ -196,14 +252,15 @@ router.delete('/eu/fotos/:fotoId', exigirLogin, exigirTipo('prestador'), rota(as
 // GET /api/prestadores/eu/interesses -> vagas em que o prestador demonstrou interesse
 router.get('/eu/interesses', exigirLogin, exigirTipo('prestador'), rota(async (req, res) => {
   const lista = await all(
-    `SELECT i.id, i.criado_em, i.mensagem, v.id AS vaga_id, v.titulo, v.bairro, v.data_servico,
-            v.horario, v.status, u.nome AS contratante, u.telefone AS contratante_telefone
+    `SELECT i.id, i.criado_em, i.mensagem, i.status AS status_interesse,
+            v.id AS vaga_id, v.titulo, v.bairro, v.data_servico, v.horario, v.valor_estimado, v.status,
+            u.nome AS contratante, u.telefone AS contratante_telefone
        FROM interesses i
        JOIN prestadores p ON p.id = i.prestador_id
        JOIN vagas v       ON v.id = i.vaga_id
        JOIN usuarios u    ON u.id = v.contratante_id
       WHERE p.usuario_id = ?
-      ORDER BY i.criado_em DESC`,
+      ORDER BY CASE WHEN i.status = 'selecionado' THEN 0 ELSE 1 END, i.criado_em DESC`,
     [req.usuario.id]
   );
   res.json(lista);
@@ -224,11 +281,13 @@ router.get('/eu/avaliacoes', exigirLogin, exigirTipo('prestador'), rota(async (r
 
 // GET /api/prestadores/:id/avaliacoes -> lista pública + resumo (média e estrelas)
 router.get('/:id/avaliacoes', lerLoginOpcional, rota(async (req, res) => {
+  const prestadorId = idValido(req.params.id);
+  if (!prestadorId) return res.status(404).json({ erro: 'Prestador não encontrado.' });
   const lista = await all(
     `SELECT a.id, a.nota, a.comentario, a.criado_em, a.cliente_id, u.nome AS cliente
        FROM avaliacoes a JOIN usuarios u ON u.id = a.cliente_id
       WHERE a.prestador_id = ?
-      ORDER BY a.criado_em DESC`, [req.params.id]);
+      ORDER BY a.criado_em DESC`, [prestadorId]);
   const distribuicao = [5, 4, 3, 2, 1].map((n) => ({ nota: n, total: lista.filter((a) => a.nota === n).length }));
   const media = lista.length ? Math.round((lista.reduce((s, a) => s + a.nota, 0) / lista.length) * 10) / 10 : null;
   const minha = req.usuario ? lista.find((a) => a.cliente_id === req.usuario.id) || null : null;
@@ -240,7 +299,8 @@ router.get('/:id/avaliacoes', lerLoginOpcional, rota(async (req, res) => {
 
 // POST /api/prestadores/:id/avaliacoes { nota, comentario } -> cria ou atualiza (só cliente)
 router.post('/:id/avaliacoes', exigirLogin, exigirTipo('contratante'), rota(async (req, res) => {
-  const prestador = await get('SELECT id FROM prestadores WHERE id = ?', [req.params.id]);
+  const prestadorId = idValido(req.params.id);
+  const prestador = prestadorId ? await get('SELECT id FROM prestadores WHERE id = ?', [prestadorId]) : null;
   if (!prestador) return res.status(404).json({ erro: 'Prestador não encontrado.' });
 
   const nota = Number(req.body.nota);
@@ -258,16 +318,25 @@ router.post('/:id/avaliacoes', exigirLogin, exigirTipo('contratante'), rota(asyn
 
 // DELETE /api/prestadores/:id/avaliacoes -> cliente apaga a própria avaliação
 router.delete('/:id/avaliacoes', exigirLogin, exigirTipo('contratante'), rota(async (req, res) => {
-  const r = await run('DELETE FROM avaliacoes WHERE prestador_id = ? AND cliente_id = ?', [req.params.id, req.usuario.id]);
+  const prestadorId = idValido(req.params.id);
+  if (!prestadorId) return res.status(404).json({ erro: 'Você não avaliou esse prestador.' });
+  const r = await run('DELETE FROM avaliacoes WHERE prestador_id = ? AND cliente_id = ?', [prestadorId, req.usuario.id]);
   if (!r.alteracoes) return res.status(404).json({ erro: 'Você não avaliou esse prestador.' });
   res.json({ ok: true });
 }));
 
 // GET /api/prestadores/:id -> perfil público
-router.get('/:id', rota(async (req, res) => {
-  const linha = await get(`${SELECT_PRESTADOR} WHERE p.id = ? AND u.ativo = 1`, [req.params.id]);
+router.get('/:id', lerLoginOpcional, rota(async (req, res) => {
+  const prestadorId = idValido(req.params.id);
+  if (!prestadorId) return res.status(404).json({ erro: 'Prestador não encontrado.' });
+  const linha = await get(`${SELECT_PRESTADOR} WHERE p.id = ? AND u.ativo = 1`, [prestadorId]);
   if (!linha) return res.status(404).json({ erro: 'Prestador não encontrado.' });
-  res.json((await montarPrestadores([linha]))[0]);
+  const [perfil] = await montarPrestadores([linha]);
+  if (req.usuario?.tipo === 'contratante') {
+    const fav = await get('SELECT 1 AS ok FROM favoritos WHERE cliente_id = ? AND prestador_id = ?', [req.usuario.id, perfil.id]);
+    perfil.favorito = !!fav;
+  }
+  res.json(perfil);
 }));
 
 module.exports = router;

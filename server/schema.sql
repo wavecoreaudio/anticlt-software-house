@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS prestadores (
   whatsapp           TEXT,
   instagram          TEXT,
   anos_experiencia   INTEGER DEFAULT 0,
+  disponivel         INTEGER NOT NULL DEFAULT 1, -- 1 = disponível para diárias, 0 = agenda fechada
   dados_especificos  TEXT,                   -- JSON com as respostas de campos_categoria
   criado_em          TEXT    NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
@@ -85,6 +86,7 @@ CREATE TABLE IF NOT EXISTS vagas (
   cidade          TEXT    NOT NULL DEFAULT 'Porto Velho - RO',
   data_servico    TEXT,
   horario         TEXT,
+  valor_estimado  TEXT,                      -- opcional: ex. "R$ 180/dia" ou "A combinar"
   status          TEXT    NOT NULL DEFAULT 'aberta' CHECK (status IN ('aberta', 'encerrada')),
   criado_em       TEXT    NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
@@ -95,6 +97,7 @@ CREATE TABLE IF NOT EXISTS interesses (
   vaga_id       INTEGER NOT NULL REFERENCES vagas(id) ON DELETE CASCADE,
   prestador_id  INTEGER NOT NULL REFERENCES prestadores(id) ON DELETE CASCADE,
   mensagem      TEXT,
+  status        TEXT    NOT NULL DEFAULT 'pendente' CHECK (status IN ('pendente', 'selecionado')),
   criado_em     TEXT    NOT NULL DEFAULT (datetime('now', 'localtime')),
   UNIQUE (vaga_id, prestador_id)
 );
@@ -165,3 +168,4 @@ CREATE INDEX IF NOT EXISTS idx_auditoria_data       ON auditoria(criado_em);
 CREATE INDEX IF NOT EXISTS idx_prestadores_categoria ON prestadores(categoria_id);
 CREATE INDEX IF NOT EXISTS idx_vagas_categoria      ON vagas(categoria_id);
 CREATE INDEX IF NOT EXISTS idx_acessos_categoria    ON acessos(categoria_id, tipo);
+CREATE INDEX IF NOT EXISTS idx_interesses_vaga      ON interesses(vaga_id);

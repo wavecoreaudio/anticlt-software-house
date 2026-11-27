@@ -1,19 +1,18 @@
 // Rotas de cadastro, login, logout e "quem sou eu"
 
 const express = require('express');
-const { get, run } = require('../db');
+const { get, run, all, transacao } = require('../db');
 const {
-  gerarHash, conferirSenha, criarSessao, exigirLogin,
+  gerarHash, conferirSenha, criarSessao, exigirLogin, limparSessoesSeNecessario,
   loginBloqueado, registrarErroLogin, limparErrosLogin,
 } = require('../auth');
 const { registrar } = require('../auditoria');
-const { rota, texto, soDigitos, emailValido, lerJSON } = require('./util');
+const { rota, texto, idValido, soDigitos, emailValido, lerJSON } = require('./util');
 
 const router = express.Router();
 
 // Valida as respostas específicas da categoria contra o que está no banco
 async function validarCamposCategoria(categoriaId, respostas) {
-  const { all } = require('../db');
   const campos = await all(
     'SELECT chave, rotulo, tipo, opcoes, obrigatorio FROM campos_categoria WHERE categoria_id = ?',
     [categoriaId]
@@ -41,6 +40,7 @@ async function validarCamposCategoria(categoriaId, respostas) {
 // POST /api/auth/cadastro
 // Corpo: { nome, email, senha, tipo, telefone, prestador?: {...} }
 router.post('/cadastro', rota(async (req, res) => {
+  limparSessoesSeNecessario();
   const nome = texto(req.body.nome, 80);
   const email = texto(req.body.email, 120)?.toLowerCase();
   const senha = String(req.body.senha || '');
@@ -60,7 +60,8 @@ router.post('/cadastro', rota(async (req, res) => {
   let perfil = null;
   if (tipo === 'prestador') {
     const p = req.body.prestador || {};
-    const categoria = await get('SELECT id FROM categorias WHERE id = ?', [Number(p.categoria_id)]);
+    const catId = idValido(p.categoria_id);
+    const categoria = catId ? await get('SELECT id FROM categorias WHERE id = ?', [catId]) : null;
     if (!categoria) return res.status(400).json({ erro: 'Escolha a área em que você trabalha.' });
 
     const titulo = texto(p.titulo, 80);
@@ -77,25 +78,30 @@ router.post('/cadastro', rota(async (req, res) => {
       whatsapp: soDigitos(p.whatsapp) || telefone,
       instagram: texto(p.instagram, 60)?.replace(/^@/, '') || null,
       anos_experiencia: Math.max(0, Math.min(60, Number(p.anos_experiencia) || 0)),
+      disponivel: p.disponivel === false ? 0 : 1,
       dados_especificos: JSON.stringify(especificos.dados),
     };
   }
 
-  const usuario = await run(
-    `INSERT INTO usuarios (nome, email, senha_hash, tipo, telefone, aceitou_termos_em)
-     VALUES (?, ?, ?, ?, ?, datetime('now', 'localtime'))`,
-    [nome, email, gerarHash(senha), tipo, telefone]
-  );
-
-  if (perfil) {
-    await run(
-      `INSERT INTO prestadores
-        (usuario_id, categoria_id, titulo, bio, bairro, whatsapp, instagram, anos_experiencia, dados_especificos)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [usuario.id, perfil.categoria_id, perfil.titulo, perfil.bio, perfil.bairro,
-       perfil.whatsapp, perfil.instagram, perfil.anos_experiencia, perfil.dados_especificos]
+  // Transação atômica: evita conta de prestador criada sem perfil se houver falha de rede
+  const senhaHash = gerarHash(senha);
+  const usuario = await transacao(async (tx) => {
+    const novo = await tx.run(
+      `INSERT INTO usuarios (nome, email, senha_hash, tipo, telefone, aceitou_termos_em)
+       VALUES (?, ?, ?, ?, ?, datetime('now', 'localtime'))`,
+      [nome, email, senhaHash, tipo, telefone]
     );
-  }
+    if (perfil) {
+      await tx.run(
+        `INSERT INTO prestadores
+          (usuario_id, categoria_id, titulo, bio, bairro, whatsapp, instagram, anos_experiencia, disponivel, dados_especificos)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [novo.id, perfil.categoria_id, perfil.titulo, perfil.bio, perfil.bairro,
+         perfil.whatsapp, perfil.instagram, perfil.anos_experiencia, perfil.disponivel, perfil.dados_especificos]
+      );
+    }
+    return novo;
+  });
 
   await registrar(req, 'cadastro', `Nova conta de ${tipo === 'contratante' ? 'cliente' : 'prestador'}: ${email}`, { id: usuario.id, nome, tipo });
   const token = await criarSessao(usuario.id);
@@ -112,6 +118,7 @@ const AREA_DO_TIPO = { contratante: 'Cliente', prestador: 'Prestador', admin: 'A
 
 // POST /api/auth/login  { email, senha, area: 'cliente' | 'prestador' | 'admin' }
 router.post('/login', rota(async (req, res) => {
+  limparSessoesSeNecessario();
   const email = texto(req.body.email, 120)?.toLowerCase();
   const area = AREAS[req.body.area];
   if (!area) return res.status(400).json({ erro: 'Escolha a área de acesso.' });

@@ -10,6 +10,23 @@ function texto(valor, max = 500) {
   return limpo === '' ? null : limpo;
 }
 
+// Valida ID inteiro positivo (evita erro 500 no PostgreSQL com ":id" não numérico)
+function idValido(valor) {
+  if (!/^\d+$/.test(String(valor ?? ''))) return null;
+  const n = Number(valor);
+  return Number.isSafeInteger(n) && n > 0 && n <= 2147483647 ? n : null;
+}
+
+// Normaliza termo de busca (sem acentos, minúsculo) para combinar com sqlSemAcento()
+function normalizarBusca(valor, max = 60) {
+  return String(valor || '')
+    .trim()
+    .slice(0, max)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
 // Deixa só os dígitos do telefone
 function soDigitos(valor) {
   return valor ? String(valor).replace(/\D/g, '').slice(0, 13) : null;
@@ -27,4 +44,4 @@ function lerJSON(valor, padrao) {
   }
 }
 
-module.exports = { rota, texto, soDigitos, emailValido, lerJSON };
+module.exports = { rota, texto, idValido, normalizarBusca, soDigitos, emailValido, lerJSON };
